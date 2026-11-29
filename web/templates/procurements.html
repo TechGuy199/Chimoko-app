@@ -18,7 +18,11 @@
             <select name="kind" onchange="this.form.requestSubmit()" aria-label="Kind of purchase">
                 {% for value, label in kinds %}<option value="{{ value }}" {{ 'selected' if value == kind }}>{{ label }}</option>{% endfor %}
             </select>
-            <a class="btn" href="{{ url_for('procurements_csv', category=category, kind=kind) }}">Export CSV</a>
+            {# The same order as the purchase file on paper: by the day each purchase came in #}
+            <select name="order" onchange="this.form.requestSubmit()" aria-label="Order">
+                {% for value, label in orders %}<option value="{{ value }}" {{ 'selected' if value == order }}>{{ label }}</option>{% endfor %}
+            </select>
+            <a class="btn" href="{{ url_for('procurements_csv', category=category, kind=kind, order=order) }}">Export CSV</a>
         </form>
         <div class="table-wrap">
             <table>

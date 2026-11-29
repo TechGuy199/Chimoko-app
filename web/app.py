@@ -4087,7 +4087,18 @@ def with_payment_state(row):
     return row
 
 
-def procurement_rows(db, biz, category, kind=""):
+# The order purchases are listed in: the order of the purchase file on paper, where each receipt is filed by the day it came in.
+# By purchase date, not by when it was typed in, so an old receipt entered late still lands in its place. Purchases from the same
+# day keep the order they were entered in, so the lines of one receipt stay together.
+PROCUREMENT_ORDERS = (("oldest", "Oldest first"), ("newest", "Newest first"))
+
+
+def procurement_order():
+    order = request.args.get("order", "")
+    return order if order in dict(PROCUREMENT_ORDERS) else "oldest"
+
+
+def procurement_rows(db, biz, category, kind="", order="oldest"):
     sql = f"SELECT {PROCUREMENT_COLUMNS} FROM procurements WHERE business_id=?"
     params = [biz]
     if category:
@@ -4097,7 +4108,9 @@ def procurement_rows(db, biz, category, kind=""):
         sql += " AND COALESCE(in_inventory, 1) = 1"
     elif kind == "expense":
         sql += " AND COALESCE(in_inventory, 1) = 0"
-    return [with_payment_state(row) for row in db.all(sql + " ORDER BY id DESC", params)]
+    direction = "DESC" if order == "newest" else "ASC"
+    sql += f" ORDER BY COALESCE(purchase_date, '') {direction}, id {direction}"
+    return [with_payment_state(row) for row in db.all(sql, params)]
 
 
 def get_procurement(db, purchase_id):
@@ -4185,7 +4198,8 @@ def procurements():
     db, biz = get_db(), g.user["business_id"]
     category = request.args.get("category", "").strip()
     kind = request.args.get("kind", "") if request.args.get("kind") in ("inventory", "expense") else ""
-    rows = procurement_rows(db, biz, category, kind)
+    order = procurement_order()
+    rows = procurement_rows(db, biz, category, kind, order)
     by_category = {}
     for r in rows:
         label = r["category"] or "Uncategorised"
@@ -4193,6 +4207,7 @@ def procurements():
     categories = [c["category"] for c in db.all("SELECT DISTINCT category FROM procurements WHERE business_id=? ORDER BY category", (biz,))]
     return render_template(
         "procurements.html", rows=rows, category=category, categories=categories, kind=kind, kinds=PROCUREMENT_KINDS,
+        order=order, orders=PROCUREMENT_ORDERS,
         by_category=sorted(by_category.items()), grand_total=sum(by_category.values()),
         total_paid=sum(r["amount_paid"] or 0.0 for r in rows), total_owed=sum(r["balance"] for r in rows),
     )
@@ -4202,7 +4217,7 @@ def procurements():
 @need(None)
 def procurements_csv():
     kind = request.args.get("kind", "") if request.args.get("kind") in ("inventory", "expense") else ""
-    rows = procurement_rows(get_db(), g.user["business_id"], request.args.get("category", "").strip(), kind)
+    rows = procurement_rows(get_db(), g.user["business_id"], request.args.get("category", "").strip(), kind, procurement_order())
     return csv_response(
         "procurements.csv",
         ["Date", "Supplier", "Invoice No", "Item Code", "Product Name", "Category", "Dept", "Qty", "Unit Cost", "Total Cost", "Expiry", "Amount Paid", "Balance", "Payment Status", "In Inventory"],
