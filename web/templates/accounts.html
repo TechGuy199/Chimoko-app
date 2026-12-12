@@ -395,9 +395,9 @@
                     <td>{{ e.recorded_by }}</td>
                     <td class="num no-print">
                         {% if e.source == 'manual' %}
-                        <form method="post" action="{{ url_for('delete_account_entry', entry_id=e.id) }}" data-confirm="Remove this {{ e.amount|money }} entry ({{ e.label }}) from Accounts?">
+                        <form method="post" action="{{ url_for('delete_account_entry', entry_id=e.id) }}" data-confirm="Delete this {{ e.amount|money }} entry ({{ e.label }}) from Accounts?">
                             {{ csrf_field() }}<input type="hidden" name="back" value="{{ return_to }}">
-                            <button class="btn danger small">Remove</button>
+                            <button class="btn danger small">Delete</button>
                         </form>
                         {% endif %}
                     </td>

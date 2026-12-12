@@ -274,6 +274,11 @@ def can(perm):
     return perm in PERMISSIONS and bool(user["can_" + perm])
 
 
+def home_page():
+    """Where a person starts: the POS for those who sell, Inventory for everyone else (a store keeper, say), so Inventory works on its own."""
+    return url_for("pos") if can("sell") else url_for("inventory")
+
+
 def need(perm):
     """Requires a signed-in user with the given permission ('admin' means admins only, None means any user)."""
     def decorator(view):
@@ -283,7 +288,7 @@ def need(perm):
                 return redirect(url_for("login"))
             if perm is not None and not can(perm):
                 flash("Your account does not have permission to do that. Ask an admin.", "error")
-                return redirect(url_for("pos"))
+                return redirect(home_page())
             return view(*args, **kwargs)
         return wrapped
     return decorator
@@ -527,6 +532,12 @@ def tray_figure(value):
 
 
 app.add_template_filter(tray_figure, "trays")
+
+
+@app.template_filter("stamp")
+def stamp(value):
+    """A date and time as every page shows it: to the minute (2026-12-12 08:15), or a dash when there is none."""
+    return str(value)[:16] if value else "\u2014"
 
 
 @app.template_filter("signed")
@@ -897,7 +908,7 @@ def terms():
 def login():
     db = get_db()
     if g.user:
-        return redirect(url_for("pos"))
+        return redirect(home_page())
 
     if request.method == "POST":
         # An ended demo's login is gone before anyone can sign in with it
@@ -907,7 +918,8 @@ def login():
             session.clear()
             session["uid"] = found["id"]
             session.permanent = True
-            return redirect(url_for("pos"))
+            g.user = user_row(db, found["id"])
+            return redirect(home_page() if g.user else url_for("pos"))
         flash("Invalid username or password.", "error")
     elif db.one("SELECT COUNT(*) AS n FROM users")["n"] == 0:
         return redirect(url_for("setup"))
@@ -1270,13 +1282,15 @@ def read_discount(raw, gross):
     return amount
 
 
-def read_handover():
+def read_handover(sale_day=None):
     """How the customer gets the goods, from the sale form: (collect_on, deliver_on, problem). Taken now leaves both empty; a later
-    collection is from tomorrow on, a delivery from today on."""
+    collection is from the day after the sale on, a delivery from the sale's day on. sale_day: the day an offline sale was made
+    (today when not given)."""
+    base = sale_day or today_str()
     choice = text("collection")
     if choice == "later":
         day = day_or_none(text("collect_on")) if text("collect_on") else None
-        earliest = add_days(today_str(), 1)
+        earliest = add_days(base, 1)
         if day is None:
             return None, None, "Choose the day the customer will collect the goods."
         if day < earliest:
@@ -1286,8 +1300,8 @@ def read_handover():
         day = day_or_none(text("deliver_on")) if text("deliver_on") else None
         if day is None:
             return None, None, "Choose the day the goods will be delivered."
-        if day < today_str():
-            return None, None, "The delivery day cannot be in the past."
+        if day < base:
+            return None, None, "The delivery day cannot be before the day of the sale."
         return None, day, None
     return None, None, None
 
@@ -1305,7 +1319,7 @@ def record_sale(offline=None):
 
     offline: a sale made on a device with no connection, uploaded now ({"ref", "sold_at", "prices"}). It was made with the goods in front
     of the seller, so it is recorded even when the app's stock says there is not enough (stock may go below zero, and admins are told to
-    count it); at the price the device showed; on the day and time it was made; and taken there and then (no delivery or collection)."""
+    count it); at the price the device showed; on the day and time it was made; and handed over as the device says (now, collected later or delivered)."""
     db, biz = get_db(), g.user["business_id"]
 
     # The browser only says which products and how many, any discount, and which pre-orders; names, prices and stock come from the database
@@ -1377,7 +1391,8 @@ def record_sale(offline=None):
 
     status = text("payment_status")
     if status not in PAYMENT_STATUSES:
-        status = "Paid"
+        # Never assumed: a sale whose payment is not given is refused, not recorded as fully paid
+        raise SaleRefused("Choose how the sale was paid: " + ", ".join(PAYMENT_STATUSES) + ". Nothing was saved.", back)
     if status == "Paid":
         amount_paid = total
     elif status == "Unpaid":
@@ -1396,7 +1411,7 @@ def record_sale(offline=None):
         if problem:
             raise SaleRefused(problem, back)
     # Taken now, collected on a later day (reminded the day before), or delivered on a day (on that day's delivery list)
-    collect_on, deliver_on, problem = (None, None, None) if offline else read_handover()
+    collect_on, deliver_on, problem = read_handover(offline["sold_at"][:10] if offline else None)
     if problem:
         raise SaleRefused(problem, back)
 
@@ -3146,6 +3161,76 @@ def receipt_discard(scan_id):
     db.commit()
     flash("Receipt discarded. Nothing was logged from it.", "ok")
     return redirect(url_for("receipt_scan_page"))
+
+
+# --- Adding stock without a purchase ---
+# Stock that did not come through a purchase (opening stock, goods from the farm, a delivery logged by Procurement elsewhere) is added
+# straight to Inventory here. No purchase, supplier or payment is recorded; the addition is kept under Stock Adjustments.
+def can_add_stock():
+    return can("procure") or can("transfer")
+
+
+@app.route("/inventory/add", methods=["GET", "POST"])
+@need(None)
+def inventory_add():
+    if not can_add_stock():
+        flash("Your account cannot add stock to Inventory. Ask an admin.", "error")
+        return redirect(url_for("inventory"))
+    db, biz = get_db(), g.user["business_id"]
+    items = db.all("SELECT item_code, name, category, department, unit FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
+    form = {k: text(k) for k in ("item_code", "name", "category", "department", "quantity", "unit", "unit_cost", "price", "note")} if request.method == "POST" else {
+        "item_code": request.args.get("code", "").strip(), "department": "", "category": "", "note": ""}
+
+    def again(message):
+        flash(message, "error")
+        return render_template("inventory_add.html", items=items, form=form, categories=category_rows(db, biz), departments=department_names(db, biz))
+
+    if request.method == "GET":
+        return render_template("inventory_add.html", items=items, form=form, categories=category_rows(db, biz), departments=department_names(db, biz))
+
+    code = " ".join(text("item_code").split())[:40]
+    if not code:
+        return again("Give the item code. Nothing was added.")
+    try:
+        qty = number("quantity", int)
+        if qty <= 0:
+            raise ValueError
+    except ValueError:
+        return again("Enter the quantity as a whole number above 0. Nothing was added.")
+    note = " ".join(text("note").split())[:300]
+    if len(note) < 3:
+        return again("Say where this stock came from (for example: opening stock, from the farm). Nothing was added.")
+    existing = db.one("SELECT id, name, department, quantity FROM products WHERE business_id=? AND item_code=?", (biz, code))
+    try:
+        if existing:
+            db.execute("UPDATE products SET quantity = quantity + ? WHERE id=? AND business_id=?", (qty, existing["id"], biz))
+            item_id, name, dept, before = existing["id"], existing["name"], existing["department"], existing["quantity"]
+        else:
+            name = clean_name(text("name"), 120)
+            if not name:
+                return again("This item code is new: give the item's name too. Nothing was added.")
+            try:
+                unit_cost = round(number("unit_cost", float, 0.0), 2)
+                price = round(number("price", float, unit_cost), 2)
+                if unit_cost < 0 or price < 0:
+                    raise ValueError
+            except ValueError:
+                return again("Cost and selling price must be amounts of 0 or more. Nothing was added.")
+            dept = text("department") if text("department") in department_names(db, biz) else "General"
+            item_id = db.insert(
+                """INSERT INTO products (business_id, item_code, name, category, department, quantity, unit_cost, price, unit)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (biz, code, name, resolve_category(db, biz, text("category")), dept, qty, unit_cost, price, clean_name(text("unit"), 20)),
+            )
+            before = 0
+        record_stock_adjustment(db, biz, "inventory_add", code, name, dept, before, before + qty, "Added", note, product_id=item_id)
+        requests_arrived(db, biz, name, code, f"{qty:,} added to inventory")
+        db.commit()
+    except DB_ERRORS:
+        db.rollback()
+        return again("The stock could not be saved. Please try again.")
+    flash(f"Added {qty:,} {name} to Inventory (now {before + qty:,}). No purchase was recorded.", "ok")
+    return redirect(url_for("item", item_id=item_id))
 
 
 @app.get("/inventory/<int:item_id>")
@@ -10525,7 +10610,7 @@ def import_planting():
 @need("admin")
 def stock_adjustments():
     db, biz = get_db(), g.user["business_id"]
-    kind = request.args.get("kind", "") if request.args.get("kind") in ("pos_removal", "inventory_edit") else ""
+    kind = request.args.get("kind", "") if request.args.get("kind") in ("pos_removal", "inventory_edit", "inventory_add") else ""
     sql = """SELECT id, kind, item_code, item_name, department, quantity_before, quantity_after, delta, reason, note, created_by, created_at
              FROM stock_adjustments WHERE business_id=?"""
     params = [biz]

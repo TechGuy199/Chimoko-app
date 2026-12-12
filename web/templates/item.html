@@ -65,7 +65,7 @@
             <table class="detail-table">
                 <tbody>
                     <tr><th>Category</th><td>{{ item.category }}</td></tr>
-                    <tr><th>Department</th><td>{{ item.department }}</td></tr>
+                    <tr><th>Dept</th><td>{{ item.department }}</td></tr>
                     <tr><th>Packaging unit</th><td>{{ item.unit or '—' }}{% if seed %} &middot; {{ '{:,}'.format(item.seeds_per_pack) ~ ' seeds per pack' if item.seeds_per_pack else 'seeds per pack not recorded' }}{% endif %}</td></tr>
                     <tr><th>Unit cost</th><td>{{ item.unit_cost|money }}</td></tr>
                     <tr><th>Selling price</th><td>{{ item.price|money if item.price is not none else '—' }}</td></tr>

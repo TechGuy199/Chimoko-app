@@ -44,14 +44,14 @@
         ('Sales & Invoices', 'history', ['history', 'invoice', 'item_sales'], false, 'M7 3h10a1 1 0 0 1 1 1v17l-3-2-3 2-3-2-3 2V4a1 1 0 0 1 1-1Zm2 5h6m-6 4h6m-6 4h3'),
         ('Deliveries', 'deliveries', ['deliveries', 'delivery_list'], false, 'M3 7h11v9H3zM14 10h4l3 3v3h-7M7.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm9.5 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'),
         ('Customer Requests', 'customer_requests', ['customer_requests', 'customer_request'], false, 'M4 5h16v11H9l-5 4V5Zm8 3v5m-2.5-2.5h5'),
-        ('Customers', 'customers', ['customers', 'customer_statement', 'customer_duplicates'], true, 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5m2 9a6 6 0 0 0-3-5.2'),
+        ('Customer Statements', 'customers', ['customers', 'customer_statement', 'customer_duplicates', 'customer_delivery'], true, 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5m2 9a6 6 0 0 0-3-5.2'),
     ]),
     ('Stock', [
-        ('Inventory', 'inventory', ['inventory', 'item', 'inventory_new', 'categories_page'], false, 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Zm0 0 8 4.5m0 0 8-4.5M12 12v9'),
+        ('Inventory', 'inventory', ['inventory', 'item', 'inventory_new', 'categories_page', 'clear_inventory_page', 'inventory_add'], false, 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Zm0 0 8 4.5m0 0 8-4.5M12 12v9'),
         ('Inventory Analysis', 'inventory_analysis', ['inventory_analysis'], false, 'M12 3v9h9a9 9 0 1 1-9-9Zm3 .5A9 9 0 0 1 20.5 9H15V3.5Z'),
         ('Planting Records', 'planting_list', ['planting_list', 'planting_new', 'planting_detail', 'up_next', 'planter_day'], false, 'M12 21v-9m0 0c0-4-3-6-7-6 0 4 3 6 7 6Zm0 3c0-3 2.5-5 7-5 0 3.5-3 5-7 5Z'),
-        ('Procurements', 'procurements', ['procurements', 'procurement', 'procurement_new'], false, 'M9 4h6v3H9zM7 5.5H5V21h14V5.5h-2M9 12h6m-6 4h4'),
-        ('Suppliers', 'suppliers', ['suppliers', 'supplier_statement', 'supplier_duplicates'], true, 'M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6'),
+        ('Procurements', 'procurements', ['procurements', 'procurement', 'procurement_new', 'receipt_scan_page', 'receipt_review'], false, 'M9 4h6v3H9zM7 5.5H5V21h14V5.5h-2M9 12h6m-6 4h4'),
+        ('Supplier Statements', 'suppliers', ['suppliers', 'supplier_statement', 'supplier_duplicates'], true, 'M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6'),
         ('Import', 'import_data', ['import_data'], true, 'M12 16V4m0 0-4 4m4-4 4 4M4 16v4h16v-4'),
     ]),
     ('Insights', [
@@ -63,7 +63,7 @@
     ]),
     ('People', [
         ('Daily Activities', 'activities', ['activities', 'plot_day'], false, 'M5 6h14v14H5zM5 10h14M9 4v4m6-4v4m-5.5 7 2 2 3.5-4'),
-        ('HR & Payroll', 'hr', ['hr', 'hr_settings', 'new_payslip', 'payslips', 'employee_statements', 'employee_statement'], true, 'M4 6h16v13H4zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm-3 4a3 3 0 0 1 6 0m3-6h3m-3 3h3'),
+        ('HR & Payroll', 'hr', ['hr', 'hr_settings', 'edit_employee', 'new_payslip', 'payslips', 'employee_statements', 'employee_statement'], true, 'M4 6h16v13H4zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm-3 4a3 3 0 0 1 6 0m3-6h3m-3 3h3'),
         ('Operators & Admins', 'operators', ['operators'], true, 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Zm0 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm-3.5 4a3.5 3.5 0 0 1 7 0'),
         ('Permission Requests', 'permission_requests', ['permission_requests'], true, 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5zM12 15v2'),
     ]),
@@ -144,7 +144,7 @@
             <a class="menu-item" href="/static/offline.html" data-full-reload>Work offline</a>
             <form method="post" action="{{ url_for('logout') }}">
                 {{ csrf_field() }}
-                <button class="menu-item danger">Logout</button>
+                <button class="menu-item danger">Sign out</button>
             </form>
         </div>
     </details>
@@ -153,9 +153,9 @@
 {# Phones only: the pages used most, one tap away at the bottom of the screen. More opens the full menu as a sheet. #}
 {# Planting sits here rather than Reports: on a phone the greenhouse is logged far more often than reports are read #}
 {% set tabs = [
-    ('Sell', 'pos', ['pos'], 'M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z'),
-    ('Sales', 'history', ['history', 'invoice', 'item_sales'], 'M7 3h10a1 1 0 0 1 1 1v17l-3-2-3 2-3-2-3 2V4a1 1 0 0 1 1-1Zm2 5h6m-6 4h6m-6 4h3'),
-    ('Stock', 'inventory', ['inventory', 'item', 'inventory_new', 'categories_page'], 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Zm0 0 8 4.5m0 0 8-4.5M12 12v9'),
+    ('POS', 'pos', ['pos'], 'M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z'),
+    ('Invoices', 'history', ['history', 'invoice', 'item_sales'], 'M7 3h10a1 1 0 0 1 1 1v17l-3-2-3 2-3-2-3 2V4a1 1 0 0 1 1-1Zm2 5h6m-6 4h6m-6 4h3'),
+    ('Inventory', 'inventory', ['inventory', 'item', 'inventory_new', 'categories_page'], 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Zm0 0 8 4.5m0 0 8-4.5M12 12v9'),
     ('Planting', 'planting_list', ['planting_list', 'planting_new', 'planting_detail', 'up_next', 'planter_day'], 'M12 21v-9m0 0c0-4-3-6-7-6 0 4 3 6 7 6Zm0 3c0-3 2.5-5 7-5 0 3.5-3 5-7 5Z'),
 ] %}
 <nav class="tabbar no-print" aria-label="Main">

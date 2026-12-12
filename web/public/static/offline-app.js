@@ -16,7 +16,7 @@
     }
 
     function money(amount) {
-        return (snap ? snap.business.currency : "") + Number(amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return (snap ? snap.business.currency : "") + Number(amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     function when(stamp) {
@@ -184,6 +184,16 @@
         }
         status.addEventListener("change", paintPayment);
         paintPayment();
+        // How the customer gets the goods, as on the online POS: now, collected on a later day, or delivered on a day
+        const handover = field("Handover", el("select"));
+        [["now", "Taken now"], ["later", "Collected on a later day"], ["deliver", "Delivered on a day"]].forEach(function (h) {
+            const o = el("option", "", h[1]); o.value = h[0]; handover.appendChild(o);
+        });
+        const handDay = field("Day", el("input"));
+        handDay.type = "date";
+        function paintHandover() { handDay.parentNode.hidden = handover.value === "now"; }
+        handover.addEventListener("change", paintHandover);
+        paintHandover();
         box.appendChild(form);
         const problem = el("p", "flash error");
         problem.hidden = true;
@@ -204,6 +214,7 @@
                 qty.value = l.line.qty;
                 qty.className = "offline-qty";
                 qty.setAttribute("aria-label", "Quantity of " + l.p.name);
+                qty.max = String(Math.max(1, l.p.quantity));
                 qty.addEventListener("change", function () { l.line.qty = Math.max(1, Math.floor(Number(qty.value) || 1)); paintCart(); });
                 const off = el("input");
                 off.value = l.line.discount;
@@ -214,10 +225,10 @@
                 const remove = el("button", "btn small ghost", "Remove");
                 remove.type = "button";
                 remove.addEventListener("click", function () { cart = cart.filter(function (c) { return c !== l.line; }); paintCart(); });
-                const short = l.line.qty > l.p.quantity ? " (the copy shows " + l.p.quantity + ": check the shelf)" : "";
+                const short = l.line.qty > l.p.quantity ? " (only " + l.p.quantity + " in stock)" : "";
                 return [l.p.name + short, qty, money(l.p.price), off, l.total === null ? "Check the discount" : money(l.total), remove];
             });
-            lines.appendChild(table(["Product", "Qty", "Price", "Discount", "Total", ""], rows, [0, 1, 1, 0, 1, 0]));
+            lines.appendChild(table(["Item", "Qty", "Price", "Discount", "Total", ""], rows, [0, 1, 1, 0, 1, 0]));
             const total = cartLines().reduce(function (sum, l) { return sum + (l.total || 0); }, 0);
             lines.appendChild(el("p", "offline-total", "Total " + money(total)));
         }
@@ -227,11 +238,17 @@
             problem.hidden = true;
             const ls = cartLines();
             const total = Math.round(ls.reduce(function (sum, l) { return sum + (l.total || 0); }, 0) * 100) / 100;
+            const over = ls.find(function (l) { return l.line.qty > l.p.quantity; });
             let error = !ls.length ? "Add at least one product." : ls.some(function (l) { return l.total === null; }) ? "A discount is not right: an amount up to the line's price, or a percentage like 10%." : "";
+            // The same rule as the online POS: no more than the stock shows. If more came in since the copy, sell it once back online.
+            if (!error && over) error = "Only " + over.p.quantity + " " + over.p.name + " in stock. If more came in, sell the rest once you are back online.";
+            if (!error && handover.value !== "now" && !handDay.value) error = handover.value === "later" ? "Choose the day the customer will collect the goods." : "Choose the day the goods will be delivered.";
             const amount = status.value === "Paid" ? total : status.value === "Unpaid" ? 0 : Math.round(Number(paid.value) * 100) / 100;
             if (!error && status.value === "Partial Payment" && !(amount > 0 && amount < total)) error = "A partial payment must be more than zero and less than the total.";
             if (error) { problem.textContent = error; problem.hidden = false; return; }
-            const fields = { customer_name: customer.value.trim(), customer_phone: phone.value.trim(), payment_status: status.value, handover: "now" };
+            const fields = { customer_name: customer.value.trim(), customer_phone: phone.value.trim(), payment_status: status.value, collection: handover.value };
+            if (handover.value === "later") fields.collect_on = handDay.value;
+            if (handover.value === "deliver") fields.deliver_on = handDay.value;
             if (status.value === "Partial Payment") fields.amount_paid = String(amount);
             if (amount > 0) { fields.payment_method = method.value; fields.payment_reference = reference.value.trim(); }
             const now = new Date();
@@ -263,7 +280,7 @@
         c.appendChild(el("h2", "", snap.business.name));
         c.appendChild(el("p", "", "Offline sale " + s.ref + " · " + when(s.made_at)));
         c.appendChild(el("p", "", "Customer: " + (s.fields.customer_name || snap.business.walk_in) + (s.fields.customer_phone ? " · " + s.fields.customer_phone : "")));
-        c.appendChild(table(["Product", "Qty", "Price", "Total"], s.lines.map(function (l) { return [l[0], l[1], money(l[2]), money(l[3])]; }), [0, 1, 1, 1]));
+        c.appendChild(table(["Item", "Qty", "Price", "Total"], s.lines.map(function (l) { return [l[0], l[1], money(l[2]), money(l[3])]; }), [0, 1, 1, 1]));
         c.appendChild(el("p", "offline-total", "Total " + money(s.total) + " · Paid " + money(s.paid) + (s.total - s.paid > 0.005 ? " · Owing " + money(s.total - s.paid) : "")));
         c.appendChild(el("p", "muted", "Made while offline. Its invoice number is given when it is uploaded; " + s.ref + " stays on it so the two can be matched."));
         // The same receipt for a receipt (thermal) printer: printed only, never shown (print.js picks it)
@@ -328,7 +345,7 @@
             out.replaceChildren();
             const low = snap.business.low;
             out.appendChild(el("h3", "", "On the POS"));
-            out.appendChild(table(["Product", "In stock", "Price"], snap.products.filter(function (p) { return has(q, p.name, p.item_code, p.department); }).slice(0, 300)
+            out.appendChild(table(["Item", "In stock", "Price"], snap.products.filter(function (p) { return has(q, p.name, p.item_code, p.department); }).slice(0, 300)
                 .map(function (p) { return [named(p.name, p.item_code, p.quantity < low ? " (low)" : ""), p.quantity, money(p.price)]; }), [0, 1, 1]));
             out.appendChild(el("h3", "", "Inventory"));
             out.appendChild(table(["Item", "Quantity", "Cost", "Price"], snap.inventory.filter(function (p) { return has(q, p.name, p.item_code, p.category); }).slice(0, 300)

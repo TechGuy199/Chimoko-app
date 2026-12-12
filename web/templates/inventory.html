@@ -6,6 +6,7 @@
     <div class="head-actions">
         {% if can('procure') %}<a class="btn success" href="{{ url_for('receipt_scan_page') }}">Scan a receipt</a>
         <a class="btn primary" href="{{ url_for('inventory_new', category=facet.category, department=facet.department) }}">Log a purchase</a>{% endif %}
+        {% if can('procure') or can('transfer') %}<a class="btn" href="{{ url_for('inventory_add') }}">Add to Inventory</a>{% endif %}
         <details class="menu">
             <summary class="btn">Actions</summary>
             <div class="menu-panel">

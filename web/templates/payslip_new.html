@@ -3,7 +3,7 @@
 {% block content %}
 <p><a href="{{ url_for('hr') }}">&larr; Back to HR &amp; Payroll</a></p>
 <div class="card narrow-form">
-    <h1>Payslip</h1>
+    <h1>Compute Payslip</h1>
     <p class="muted">Filled in from the employee's pay date: the days since their last payslip, their unpaid trays or their salary less absences, and their next pay date. Check it and save.</p>
     <div class="rules-summary">
         <p><strong>Statutory rules applied to this payslip</strong> (on {{ 'gross pay' if hr.contribution_base == 'gross' else 'basic pay for the days worked' }})</p>

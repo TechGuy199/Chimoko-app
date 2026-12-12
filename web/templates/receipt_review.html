@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Check the receipt — {% endblock %}
+{% block title %}Check the Receipt — {% endblock %}
 {% block content %}
 {# One line of the receipt. l is the line read (or None for a blank one). Every field is sent for every line, so the rows line up. #}
 {% macro line_row(l) %}
@@ -69,7 +69,7 @@
 <div class="page-head">
     <div>
         <a class="back" href="{{ url_for('receipt_scan_page') }}">&larr; Scan another receipt</a>
-        <h1>Check the receipt</h1>
+        <h1>Check the Receipt</h1>
         <p class="muted">
             {% if scan.read_by == 'gemini' %}Read by Gemini (AI): check every line against the receipt and correct anything it got wrong.
             {% else %}Type in the receipt's lines while looking at it.{% endif %}

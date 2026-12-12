@@ -38,7 +38,7 @@
 <details class="card block" id="detail-{{ r.id }}">
     <summary><strong>{{ r.invoice_no }}</strong> &mdash; what it held</summary>
     <p class="muted">
-        Issued {{ r.created_at }} by {{ r.created_by or '—' }}. Status was {{ r.payment_status or '—' }}:
+        Issued {{ r.created_at|stamp }} by {{ r.created_by or '—' }}. Status was {{ r.payment_status or '—' }}:
         {{ r.amount_paid|money }} paid of {{ r.total|money }}, balance {{ r.balance_due|money }}. {{ r.stock_note }}
     </p>
     <div class="table-wrap">

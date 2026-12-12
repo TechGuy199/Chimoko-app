@@ -6,7 +6,7 @@
 <div class="page-head">
     <div>
         <a class="back" href="{{ url_for('pos') }}">&larr; Sales &amp; POS</a>
-        <h1>Up next</h1>
+        <h1>Up Next</h1>
         <p class="muted">
             Batches growing in the greenhouse. A batch goes on the POS {{ release_days }} days before it is ready; until then customers can pre-order from it.
             A pre-order holds the seedlings straight away. When the customer collects, Generate invoice opens the POS with them in the cart, at the agreed price.
@@ -117,7 +117,7 @@
                                 <br><small class="muted">{{ o.collect_when }}</small>{% else %}<span class="muted">Not set</span>{% endif %}</td>
                         <td class="num c-qty">{{ o.qty }}</td>
                         <td class="num c-total">{{ o.total|money }}</td>
-                        <td class="c-placed">{{ o.created_at }}<br><small class="muted">by {{ o.created_by }}</small></td>
+                        <td class="c-placed">{{ o.created_at|stamp }}<br><small class="muted">by {{ o.created_by }}</small></td>
                         <td class="num actions c-actions">
                             {% if can('sell') %}
                             <a class="btn success small" href="{{ url_for('pos', preorder=o.id) }}">Generate invoice</a>
@@ -182,7 +182,7 @@
                         <td><a href="{{ url_for('planting_detail', planting_id=o.planting_id) }}">{{ o.label }}</a></td>
                         <td class="num">{{ o.qty }}</td>
                         <td class="num">{{ o.total|money }}</td>
-                        <td>{{ o.created_at }}<br><small class="muted">by {{ o.created_by }}</small></td>
+                        <td>{{ o.created_at|stamp }}<br><small class="muted">by {{ o.created_by }}</small></td>
                         <td>{% if o.status == 'collected' %}<span class="ok">Collected</span><br><small class="muted">{{ (o.collected_at or '')[:10] }}{% if o.collected_by %} by {{ o.collected_by }}{% endif %}</small>{% if o.invoice_id %} <a href="{{ url_for('invoice', invoice_id=o.invoice_id) }}">invoice</a>{% endif %}
                             {% else %}<span class="muted">Cancelled</span>{% endif %}</td>
                     </tr>

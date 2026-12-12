@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Add to Inventory — {% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <a class="back" href="{{ url_for('inventory') }}">&larr; Back to inventory</a>
+        <h1>Add to Inventory</h1>
+    </div>
+</div>
+<p class="muted">
+    For stock that did not come through a purchase: opening stock, goods from the farm, or a delivery Procurement logs elsewhere.
+    No purchase, supplier or payment is recorded. The addition is kept under Stock Adjustments.
+</p>
+<section class="card narrow-form">
+    <form method="post">
+        {{ csrf_field() }}
+        <label>Item code
+            <input name="item_code" value="{{ form.item_code }}" maxlength="40" required list="add-known" autocomplete="off">
+        </label>
+        <datalist id="add-known">
+            {% for i in items %}<option value="{{ i.item_code }}">{{ i.name }}</option>{% endfor %}
+        </datalist>
+        <p class="muted small">An existing code adds to that item. A new code makes a new item: fill in the details below.</p>
+        <label>Quantity to add <input name="quantity" type="number" min="1" step="1" value="{{ form.quantity }}" required></label>
+        <label>Where it came from <input name="note" value="{{ form.note }}" maxlength="300" placeholder="e.g. Opening stock, from the farm" required></label>
+        <details {{ 'open' if form.name }}>
+            <summary>New item details</summary>
+            <label>Name <input name="name" value="{{ form.name }}" maxlength="120"></label>
+            <label>Category
+                <select name="category">
+                    {% for c in categories %}<option {{ 'selected' if c.name == form.category }}>{{ c.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>Dept
+                <select name="department">
+                    {% for d in departments %}<option {{ 'selected' if d == form.department }}>{{ d }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>Unit (optional) <input name="unit" value="{{ form.unit }}" maxlength="20" placeholder="e.g. bags, litres"></label>
+            <label>Cost per unit (optional) <input name="unit_cost" type="number" min="0" step="0.01" value="{{ form.unit_cost }}"></label>
+            <label>Selling price (optional) <input name="price" type="number" min="0" step="0.01" value="{{ form.price }}"></label>
+        </details>
+        <button class="btn primary">Add to Inventory</button>
+    </form>
+</section>
+{% endblock %}

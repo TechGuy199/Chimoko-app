@@ -132,7 +132,7 @@
     <h2 class="spaced">What They Have Bought</h2>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Code</th><th>Product</th><th class="num">Quantity</th><th class="num">Value</th><th>Last bought</th></tr></thead>
+            <thead><tr><th>Code</th><th>Item</th><th class="num">Qty</th><th class="num">Value</th><th>Last bought</th></tr></thead>
             <tbody>
             {% for p in products %}
                 <tr><td>{{ p.code or '—' }}</td><td>{{ sold_link(p.code, p.name) }}</td><td class="num">{{ p.qty }}</td><td class="num">{{ p.value|money }}</td><td>{{ p.last }}</td></tr>
@@ -148,7 +148,7 @@
     <section class="statement-invoice">
         <p class="invoice-head">
             <strong><a href="{{ url_for('invoice', invoice_id=inv.id) }}">{{ inv.invoice_no }}</a></strong>
-            <span class="muted">{{ inv.created_at }} &middot; served by {{ inv.created_by }}</span>
+            <span class="muted">{{ inv.created_at|stamp }} &middot; served by {{ inv.created_by }}</span>
             <span class="status {{ 'muted' if inv.payment_status == 'Cancelled' }}">{{ inv.payment_status }}</span>
             {% if inv.collect_on and inv.payment_status != 'Cancelled' %}<span class="{{ 'ok' if inv.collected_at else 'gold' }}">{{ 'Collected' if inv.collected_at else 'To be collected ' ~ inv.collect_on }}</span>{% endif %}
         </p>

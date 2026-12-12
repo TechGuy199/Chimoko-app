@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Login — {% endblock %}
+{% block title %}Sign In — {% endblock %}
 {% block content %}
 <div class="card narrow">
     <img class="brand-mark" src="{{ asset('icons/icon.svg') }}" alt="" width="56" height="56">
@@ -8,7 +8,7 @@
         {{ csrf_field() }}
         <label>Username <input name="username" required autofocus autocomplete="username"></label>
         <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-        <button class="btn primary wide">Login</button>
+        <button class="btn primary wide">Sign in</button>
     </form>
     <p class="muted center">
         {% if signup_open %}<a href="{{ url_for('setup') }}">Register a new business</a><span class="sep"> · </span>{% endif %}

@@ -12,6 +12,7 @@
     <a class="chip {{ 'active' if not kind }}" href="{{ url_for('stock_adjustments') }}">All</a>
     <a class="chip {{ 'active' if kind == 'pos_removal' }}" href="{{ url_for('stock_adjustments', kind='pos_removal') }}">Removed from POS</a>
     <a class="chip {{ 'active' if kind == 'inventory_edit' }}" href="{{ url_for('stock_adjustments', kind='inventory_edit') }}">Inventory corrections</a>
+    <a class="chip {{ 'active' if kind == 'inventory_add' }}" href="{{ url_for('stock_adjustments', kind='inventory_add') }}">Added without a purchase</a>
 </div>
 
 <section class="card">
@@ -23,8 +24,8 @@
             <tbody>
             {% for r in rows %}
                 <tr>
-                    <td>{{ r.created_at }}</td>
-                    <td>{{ 'Removed from POS' if r.kind == 'pos_removal' else 'Inventory correction' }}</td>
+                    <td>{{ r.created_at|stamp }}</td>
+                    <td>{{ 'Removed from POS' if r.kind == 'pos_removal' else 'Added without a purchase' if r.kind == 'inventory_add' else 'Inventory correction' }}</td>
                     <td>{{ sold_link(r.item_code, r.item_name) }}<br><small class="muted">{{ r.item_code }}{% if r.department %} &middot; {{ r.department }}{% endif %}</small></td>
                     <td class="num">{{ '{:,}'.format(r.quantity_before) }}</td>
                     <td class="num">{{ '{:,}'.format(r.quantity_after) }}</td>

@@ -46,8 +46,8 @@
             {% for a in absences %}
             <li><div class="row">
                 <span class="row-main"><strong>{{ a.day }}</strong><small>{{ 'Half day' if a.days == 0.5 else 'Whole day' }}{% if a.reason %} &middot; {{ a.reason }}{% endif %} &middot; recorded by {{ a.recorded_by }}</small></span>
-                <form method="post" action="{{ url_for('delete_absence', absence_id=a.id) }}" data-confirm="Remove the absence on {{ a.day }}?">
-                    {{ csrf_field() }}<button class="btn danger small">Remove</button>
+                <form method="post" action="{{ url_for('delete_absence', absence_id=a.id) }}" data-confirm="Delete the absence on {{ a.day }}?">
+                    {{ csrf_field() }}<button class="btn danger small">Delete</button>
                 </form>
             </div></li>
             {% endfor %}

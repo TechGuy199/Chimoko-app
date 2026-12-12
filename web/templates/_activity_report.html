@@ -24,9 +24,9 @@
                     <td>{{ e.recorded_by }}<br><small class="muted">{{ e.recorded_at[11:16] }}</small></td>
                     <td class="num no-print">
                         {% if user.role == 'admin' or e.recorded_by == user.username %}
-                        <form method="post" action="{{ url_for('delete_activity', entry_id=e.id) }}" data-confirm="Remove this activity ({{ e.worker_name }}, {{ e.period_label|lower }})?">
+                        <form method="post" action="{{ url_for('delete_activity', entry_id=e.id) }}" data-confirm="Delete this activity ({{ e.worker_name }}, {{ e.period_label|lower }})?">
                             {{ csrf_field() }}<input type="hidden" name="back" value="{{ return_to }}">
-                            <button class="btn danger small">Remove</button>
+                            <button class="btn danger small">Delete</button>
                         </form>
                         {% endif %}
                     </td>

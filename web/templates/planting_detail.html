@@ -168,7 +168,7 @@
             {% for o in orders %}
                 <tr>
                     <td>{{ o.customer_name }}</td><td>{{ o.customer_phone or '—' }}</td><td class="num">{{ o.qty }}</td><td class="num">{{ o.unit_price|money }}</td>
-                    <td>{{ o.created_at }} <small class="muted">by {{ o.created_by }}</small></td>
+                    <td>{{ o.created_at|stamp }} <small class="muted">by {{ o.created_by }}</small></td>
                     <td>{{ o.collect_on or '—' }}</td>
                     <td>
                         {% if o.status == 'pending' %}<strong class="gold">Waiting for collection</strong>
