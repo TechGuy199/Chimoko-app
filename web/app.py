@@ -275,8 +275,8 @@ def can(perm):
 
 
 def home_page():
-    """Where a person starts: the POS for those who sell, Inventory for everyone else (a store keeper, say), so Inventory works on its own."""
-    return url_for("pos") if can("sell") else url_for("inventory")
+    """Where everyone starts after signing in: the POS, the same first screen for every account."""
+    return url_for("pos")
 
 
 def need(perm):
@@ -919,7 +919,7 @@ def login():
             session["uid"] = found["id"]
             session.permanent = True
             g.user = user_row(db, found["id"])
-            return redirect(home_page() if g.user else url_for("pos"))
+            return redirect(home_page())
         flash("Invalid username or password.", "error")
     elif db.one("SELECT COUNT(*) AS n FROM users")["n"] == 0:
         return redirect(url_for("setup"))
