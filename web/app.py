@@ -535,7 +535,7 @@ app.add_template_filter(tray_figure, "trays")
 
 
 @app.template_filter("stamp")
-def stamp(value):
+def time_stamp(value):
     """A date and time as every page shows it: to the minute (2026-12-12 08:15), or a dash when there is none."""
     return str(value)[:16] if value else "\u2014"
 
