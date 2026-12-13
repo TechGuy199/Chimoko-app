@@ -1,8 +1,10 @@
 // Service worker for the installed app (PWA): what lets the browser offer "Install", and what keeps the app usable on a bad network day.
 //
 // Pages: every page is fetched from the server first, so what is shown is live. A copy of each page opened while signed in is kept on
-// the device; when a page cannot be fetched (offline), or takes more than SLOW_MS on a very slow connection, the copy is shown instead,
-// with a banner saying it is a copy and from when, and nothing on it can be saved until the connection is back. A page never opened on
+// the device; when a page cannot be fetched (offline), the copy is shown instead, with a banner saying it is a copy and from when, and
+// nothing on it can be saved until the connection is back. Opening the app on a very slow connection (more than SLOW_MS) shows the copy
+// too, marked as slow, not offline: saves on it still go to the server, so a slow start (the server and database waking up) never
+// reads as "no connection". A page fetched in place by nav.js always waits for the server: its progress bar shows it is coming. A page never opened on
 // this device shows the offline screens (offline.html: the device's snapshot, and a till that works offline). The copies belong to the
 // person signed in: another person signing in, or signing out, clears them (offline-store.js tells this worker who is signed in).
 //
@@ -23,7 +25,7 @@ const PAGES = "ms-pos-pages-v1";
 const OFFLINE_URL = "/static/offline.html";
 const PRECACHE = [OFFLINE_URL, "/static/offline-app.js", "/static/offline-store.js", "/static/print.js", "/static/styles.css", "/static/mobile.css",
                   "/static/icons/icon.svg", "/static/icons/icon-192.png", "/static/icons/icon-512.png"];
-const SLOW_MS = 6000;      // a page taking longer than this shows its saved copy, if there is one
+const SLOW_MS = 15000;     // opening a page that takes longer than this shows its saved copy, if there is one (a slow start, not offline)
 const KEEP_PAGES = 150;    // pages kept; the oldest go first
 // Pages never kept: signing in and out, the assistant, alerts, downloads, backups and other things that are not a page to look at
 const NOT_KEPT = /^\/(login|logout|setup|signup|demo|assistant|notifications\/(poll|\d+\/open)|cron|offline\/|backup|manifest|sw\.js)|\.(csv|pdf|xlsx|zip)$/;
@@ -98,8 +100,12 @@ function savedCopy(url, why) {
             const note = why === "slow"
                 ? "The connection is very slow, so this is the copy of this page from " + stamp + ". Open it again in a moment for the latest."
                 : "You are offline. This is the copy of this page from " + stamp + ": nothing can be saved on it until the connection is back.";
-            const banner = '<div class="flash notice no-print" id="offline-copy">' + note +
-                ' <a href="/static/offline.html" data-full-reload>Work offline</a> (sell, and see stock, customers and invoices)</div>';
+            // Only a page shown because there is no connection is marked offline-copy (nav.js then keeps its saves on the device);
+            // a slow one is still connected, so its saves go through as usual
+            const banner = why === "slow"
+                ? '<div class="flash notice no-print" id="slow-copy">' + note + ' <a href="' + String(url).replace(/["'<>]/g, encodeURIComponent) + '" data-full-reload>Open it again</a></div>'
+                : '<div class="flash notice no-print" id="offline-copy">' + note +
+                  ' <a href="/static/offline.html" data-full-reload>Work offline</a> (sell, and see stock, customers and invoices)</div>';
             return new Response(html.replace('<main id="page-main">', '<main id="page-main">' + banner), {
                 headers: { "Content-Type": "text/html; charset=utf-8", "X-Offline-Copy": why },
             });
@@ -124,7 +130,8 @@ self.addEventListener("fetch", (event) => {
             let answered = false;
             const answer = (response) => { if (!answered && response) { answered = true; resolve(response); } };
             const fallback = (why) => savedCopy(request.url, why).then((copy) => copy || (why === "offline" ? offlineScreens() : null));
-            const slow = setTimeout(() => { fallback("slow").then(answer); }, SLOW_MS);
+            // Only opening a page (not nav.js's in-place loads, which show a progress bar) falls back to the copy for being slow
+            const slow = request.mode === "navigate" ? setTimeout(() => { fallback("slow").then(answer); }, SLOW_MS) : null;
             fetch(request).then((response) => {
                 clearTimeout(slow);
                 keep(request, response);
