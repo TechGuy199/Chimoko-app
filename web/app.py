@@ -12559,6 +12559,38 @@ def backup_manifest():
     return Response(json.dumps(backup_files()), mimetype="application/json", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/internal/load-placid-books")
+def load_placid_books():
+    """Puts Placid Seedlings' 2026 books in once (see placid_books.py). Needs the token made from the server's key; a second call
+    only says what was loaded the first time."""
+    import placid_books
+    token = placid_books.go_token()
+    if not token or not hmac.compare_digest((request.args.get("go") or "").encode("utf-8"), token.encode("utf-8")):
+        abort(404)
+    db = get_db()
+    try:
+        if IS_POSTGRES:
+            db.execute("SELECT pg_advisory_xact_lock(733103)")
+        done = db.one("SELECT value FROM app_meta WHERE key=?", (placid_books.MARK,))
+        if done:
+            db.rollback()
+            return jsonify({"already": json.loads(done["value"])})
+        companies = db.all("SELECT id, name FROM businesses ORDER BY id")
+        if len(companies) != 1:
+            db.rollback()
+            return jsonify({"error": f"expected one company, found {len(companies)}"}), 409
+        result = placid_books.load(db, companies[0]["id"], placid_books.read_books(), now().strftime("%Y-%m-%d %H:%M:%S"))
+        result["company"] = companies[0]["name"]
+        db.execute("INSERT INTO app_meta (key, value) VALUES (?, ?)", (placid_books.MARK, json.dumps(result, default=str)))
+        db.commit()
+    except Exception:
+        db.rollback()
+        app.logger.exception("Loading the Placid books failed")
+        return jsonify({"error": "the load failed, so nothing was written"}), 500
+    app.logger.warning("Placid books loaded: %s", json.dumps(result, default=str))
+    return jsonify({"loaded": result})
+
+
 @app.get("/backup/full.json")
 @need("admin")
 def backup_full():
