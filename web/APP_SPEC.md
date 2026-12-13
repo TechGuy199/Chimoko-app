@@ -382,6 +382,7 @@ SECRET_KEY                    Flask sessions (required on Vercel)
 APP_TIMEZONE                  default Africa/Lusaka
 ALLOW_SIGNUP                  "1" lets more than one business register (tests only)
 SITE_COMPANY                  the business whose name the sign-in page shows (default: the first one registered)
+WIPE_ALL_DATA                 set to a new word to empty every table once at the next start (app_meta remembers the word; ids carry on)
 APP_OPERATOR, APP_CONTACT_EMAIL   shown in the privacy policy and terms
 CRON_SECRET                   protects /cron/*
 VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT   push notifications

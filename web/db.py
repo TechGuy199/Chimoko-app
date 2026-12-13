@@ -701,3 +701,38 @@ def mark_startup_done(signature):
         db.rollback()
     finally:
         db.close()
+
+
+# --- Starting the site afresh ---
+# Setting WIPE_ALL_DATA to a new word on the server empties every table once, at the next start, so the first company to set
+# up afterwards gets the site to itself (see signup_open in app.py). app_meta remembers the word, so later starts with the same
+# word leave the data alone. The ids carry on from where they were, so a browser still holding an old sign-in never lands in
+# an account made after the wipe.
+def wipe_all_data(word):
+    word = (word or "").strip()
+    if not word:
+        return False
+    tables = [re.search(r"CREATE TABLE IF NOT EXISTS (\w+)", s).group(1) for s in SCHEMA if "CREATE TABLE" in s]
+    tables = [t for t in tables if t != "app_meta"]
+    db = Database()
+    try:
+        if IS_POSTGRES:
+            db.execute("SELECT pg_advisory_xact_lock(733101)")   # two cold starts at once: the second waits, then sees the word
+        row = db.one("SELECT value FROM app_meta WHERE key='wiped'")
+        if row and row["value"] == word:
+            db.rollback()
+            return False
+        if IS_POSTGRES:
+            db.execute("TRUNCATE " + ", ".join(tables))
+        else:
+            for table in tables:
+                db.execute(f"DELETE FROM {table}")
+        db.execute("DELETE FROM app_meta WHERE key='wiped'")
+        db.execute("INSERT INTO app_meta (key, value) VALUES ('wiped', ?)", (word,))
+        db.commit()
+        return True
+    except DB_ERRORS:
+        db.rollback()
+        raise
+    finally:
+        db.close()

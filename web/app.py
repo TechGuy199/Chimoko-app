@@ -24,7 +24,7 @@ from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 import xlsxwriter
 
-from db import DB_ERRORS, IS_POSTGRES, Database, delete_business, init_schema, mark_startup_done, startup_done, startup_signature
+from db import DB_ERRORS, IS_POSTGRES, Database, delete_business, init_schema, mark_startup_done, startup_done, startup_signature, wipe_all_data
 import assistant
 import gdrive
 
@@ -13587,6 +13587,7 @@ def start_up():
         for repair in STARTUP_REPAIRS:
             repair()
         mark_startup_done(signature)
+    wipe_all_data(os.environ.get("WIPE_ALL_DATA"))
     backfill_units()
 
 
