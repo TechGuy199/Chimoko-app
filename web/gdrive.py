@@ -169,6 +169,15 @@ def put_file(access, name, data, mimetype, parent, file_id=None):
                  dict(_auth(access), **{"Content-Type": kind}))["id"]
 
 
+def delete_file(access, file_id):
+    """Deletes a file the app made (an old daily copy). One already gone is fine."""
+    try:
+        _call(f"{FILES_URL}/{file_id}?supportsAllDrives=true", None, "DELETE", _auth(access), raw=True)
+    except DriveError as e:
+        if e.status != 404:
+            raise
+
+
 def folder_link(folder_id):
     return f"https://drive.google.com/drive/folders/{folder_id}"
 

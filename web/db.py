@@ -456,6 +456,14 @@ class Database:
         row = self.execute(sql, params).fetchone()
         return dict(row) if row else None
 
+    def many(self, sql, rows):
+        """Runs one statement for many rows in one go (a restore puts back thousands)."""
+        if IS_POSTGRES:
+            sql = sql.replace("?", "%s")
+        cur = self.conn.cursor()
+        cur.executemany(sql, [tuple(r) for r in rows])
+        cur.close()
+
     def insert(self, sql, params=()):
         """Runs an INSERT and returns the new row's id."""
         cur = self.execute(sql + " RETURNING id", params)
@@ -481,6 +489,68 @@ def delete_business(db, biz):
     for table in BUSINESS_TABLES:
         db.execute(f"DELETE FROM {table} WHERE business_id=?", (biz,))
     db.execute("DELETE FROM businesses WHERE id=?", (biz,))
+
+
+# A full backup holds every table of the business except these: the Google Drive connection and its file ids, and the
+# phones that asked for push notifications. A restore leaves them as they are, so the Drive backup carries on.
+FULL_BACKUP_SKIP = ("drive_links", "drive_files", "push_subscriptions")
+FULL_BACKUP_FORMAT = "placid-seedlings-full-backup"
+FULL_BACKUP_TABLES = [t for t in BUSINESS_TABLES if t not in FULL_BACKUP_SKIP]
+
+
+def table_columns(db, table):
+    cursor = db.execute(f"SELECT * FROM {table} LIMIT 0")
+    columns = [d[0] for d in cursor.description]
+    cursor.close()
+    return columns
+
+
+def export_business(db, biz, made_at=""):
+    """Everything one business has, logins included (password hashes, never passwords), as one dict a restore can put back."""
+    business = db.one("SELECT * FROM businesses WHERE id=?", (biz,))
+    tables = {}
+    for table in FULL_BACKUP_TABLES:
+        order = "id" if "id" in table_columns(db, table) else "1"
+        tables[table] = db.all(f"SELECT * FROM {table} WHERE business_id=? ORDER BY {order}", (biz,))
+    return {"format": FULL_BACKUP_FORMAT, "version": 1, "made_at": made_at, "business": business, "tables": tables}
+
+
+class RestoreError(Exception):
+    pass
+
+
+def restore_business(db, biz, data):
+    """Replaces every record of business biz with what a full backup holds, in one transaction: all of it goes back, or none.
+    The backup's own ids are kept, so links between records stay right; its business id becomes biz. Columns the backup has
+    that this version lacks are left out, and columns it lacks take their defaults. The caller commits; on an error it rolls back."""
+    if not isinstance(data, dict) or data.get("format") != FULL_BACKUP_FORMAT or not isinstance(data.get("tables"), dict):
+        raise RestoreError("This is not a full backup file from this app. Use the file called Full backup.json.")
+    if IS_POSTGRES:
+        db.execute("SELECT pg_advisory_xact_lock(733102)")
+    counts = {}
+    for table in FULL_BACKUP_TABLES:
+        db.execute(f"DELETE FROM {table} WHERE business_id=?", (biz,))
+    for table in FULL_BACKUP_TABLES:
+        rows = data["tables"].get(table) or []
+        if not isinstance(rows, list) or not rows:
+            continue
+        have = table_columns(db, table)
+        columns = [c for c in have if c != "business_id" and any(c in r for r in rows if isinstance(r, dict))]
+        if not all(isinstance(r, dict) for r in rows):
+            raise RestoreError(f"The backup's {table} records are damaged.")
+        names = ", ".join(columns + ["business_id"])
+        marks = ", ".join("?" for _ in range(len(columns) + 1))
+        db.many(f"INSERT INTO {table} ({names}) VALUES ({marks})", [[r.get(c) for c in columns] + [biz] for r in rows])
+        counts[table] = len(rows)
+        if IS_POSTGRES and "id" in have:
+            db.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), GREATEST((SELECT MAX(id) FROM {table}), 1))")
+    business = data.get("business")
+    if isinstance(business, dict):
+        have = table_columns(db, "businesses")
+        columns = [c for c in have if c != "id" and c in business]
+        if columns:
+            db.execute(f"UPDATE businesses SET {', '.join(c + '=?' for c in columns)} WHERE id=?", [business[c] for c in columns] + [biz])
+    return counts
 
 
 def add_column(db, table, column, definition):

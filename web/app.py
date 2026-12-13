@@ -7,6 +7,7 @@ import difflib
 import functools
 import hmac
 import io
+import gzip
 import json
 import math
 import numbers
@@ -24,7 +25,8 @@ from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 import xlsxwriter
 
-from db import DB_ERRORS, IS_POSTGRES, Database, delete_business, init_schema, mark_startup_done, startup_done, startup_signature, wipe_all_data
+from db import (DB_ERRORS, IS_POSTGRES, Database, RestoreError, delete_business, export_business, init_schema, mark_startup_done, restore_business,
+                startup_done, startup_signature, wipe_all_data)
 import assistant
 import gdrive
 
@@ -229,6 +231,8 @@ def load_user_and_check_csrf():
     g.started = time.perf_counter()
     if request.endpoint == "static":
         return
+    if request.endpoint == "backup_restore":
+        request.max_content_length = RESTORE_MAX_BYTES   # set before the CSRF check reads the form
 
     if request.method == "POST":
         expected = session.get("csrf", "")
@@ -12495,6 +12499,17 @@ def table_csv(db, biz, table):
     return buffer.getvalue().encode("utf-8-sig")
 
 
+FULL_BACKUP_NAME = "Full backup.json"
+DAILY_COPIES = "Daily copies"
+DAILY_COPIES_KEPT = 30
+
+
+def full_backup_bytes(db, biz):
+    """The one file a restore needs: every record and login of the business, as JSON."""
+    data = export_business(db, biz, now().strftime("%Y-%m-%d %H:%M:%S"))
+    return json.dumps(data, default=str, separators=(",", ":")).encode("utf-8")
+
+
 def backup_tables():
     return list(BACKUP_TABLES) + ["business", "users"]
 
@@ -12503,7 +12518,8 @@ def backup_files():
     """Every file a backup holds, in the order they are saved: the priority books, the master workbook, the other books, then the data."""
     books = [{"path": f"Books/{title}.xlsx", "url": url_for("backup_book", key=key)} for key, title, _ in BACKUP_BOOKS]
     return (
-        books[:PRIORITY_BOOKS] + [{"path": "Master Backup.xlsx", "url": url_for("backup_master")}] + books[PRIORITY_BOOKS:]
+        [{"path": FULL_BACKUP_NAME, "url": url_for("backup_full")}]
+        + books[:PRIORITY_BOOKS] + [{"path": "Master Backup.xlsx", "url": url_for("backup_master")}] + books[PRIORITY_BOOKS:]
         + [{"path": f"Data (CSV)/{table}.csv", "url": url_for("backup_table", table=table)} for table in backup_tables()]
     )
 
@@ -12543,6 +12559,57 @@ def backup_manifest():
     return Response(json.dumps(backup_files()), mimetype="application/json", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/backup/full.json")
+@need("admin")
+def backup_full():
+    db, biz = get_db(), g.user["business_id"]
+    stamp = now().strftime("%Y-%m-%d")
+    return Response(
+        full_backup_bytes(db, biz), mimetype="application/json",
+        headers={"Content-Disposition": f'attachment; filename="Full backup {stamp}.json"', "Cache-Control": "no-store"},
+    )
+
+
+RESTORE_MAX_BYTES = 4 * 1024 * 1024   # Vercel takes at most 4.5 MB in one request; a larger backup can be sent as .json.gz
+
+
+@app.post("/backup/restore")
+@need("admin")
+def backup_restore():
+    """Puts every record and login back as a full backup file holds them. Typing the company's name confirms it, as it replaces
+    everything there now. Everyone is signed out after, and signs in again with the logins from the backup."""
+    db, biz = get_db(), g.user["business_id"]
+    name = db.one("SELECT name FROM businesses WHERE id=?", (biz,))["name"] or ""
+    if " ".join((request.form.get("confirm") or "").split()).lower() != " ".join(name.split()).lower():
+        flash(f"Nothing was restored: type the company's name, {name}, exactly to confirm.", "error")
+        return redirect(url_for("backup_page") + "#restore")
+    upload = request.files.get("file")
+    raw = upload.read() if upload else b""
+    try:
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        flash("Nothing was restored: that file is not a full backup. Choose the file called Full backup.json (or a dated copy of it).", "error")
+        return redirect(url_for("backup_page") + "#restore")
+    try:
+        counts = restore_business(db, biz, data)
+        db.commit()
+    except RestoreError as e:
+        db.rollback()
+        flash(f"Nothing was restored: {e}", "error")
+        return redirect(url_for("backup_page") + "#restore")
+    except DB_ERRORS:
+        db.rollback()
+        app.logger.exception("A restore failed")
+        flash("Nothing was restored: the backup could not be put back, so everything is as it was. Try another copy.", "error")
+        return redirect(url_for("backup_page") + "#restore")
+    session.clear()
+    made = str(data.get("made_at") or "")[:16]
+    flash(f"Restored {sum(counts.values())} records from the backup made {made or 'earlier'}. Sign in with the logins from that backup.", "success")
+    return redirect(url_for("login"))
+
+
 @app.get("/backup/master.xlsx")
 @need("admin")
 def backup_master():
@@ -12575,6 +12642,7 @@ def backup_zip():
     db, biz = get_db(), g.user["business_id"]
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(FULL_BACKUP_NAME, full_backup_bytes(db, biz))
         for key, title, _ in BACKUP_BOOKS[:PRIORITY_BOOKS]:
             archive.writestr(f"Books/{title}.xlsx", book_workbook(db, biz, key)[1])
         archive.writestr("Master Backup.xlsx", master_workbook(db, biz))
@@ -12619,7 +12687,7 @@ def backup_settings():
 # An admin connects the business's Google account once (gdrive.py has how). After that a backup saves the same files as the computer
 # backup into a folder the app made in that Drive, replacing last time's (Drive keeps the earlier versions in each file's history).
 # Back up now sends one file per request, so no request runs long; the nightly backup (vercel.json) does each business in one go.
-DRIVE_SUBFOLDERS = ("Books", "Data (CSV)")
+DRIVE_SUBFOLDERS = ("Books", "Data (CSV)", DAILY_COPIES)
 DRIVE_NIGHTLY_BY = "Nightly backup"
 DRIVE_CRON_SECONDS = 240   # the nightly run stops starting new businesses after this; the rest go first the next night
 
@@ -12639,6 +12707,8 @@ def drive_redirect_uri():
 
 def backup_file(db, biz, path):
     """One file of a backup, by its path in the backup folder: its bytes and type."""
+    if path == FULL_BACKUP_NAME or (path.startswith(DAILY_COPIES + "/Full backup ") and path.endswith(".json")):
+        return full_backup_bytes(db, biz), "application/json"
     if path == "Master Backup.xlsx":
         return master_workbook(db, biz), XLSX_TYPE
     if path.startswith("Books/") and path.endswith(".xlsx"):
@@ -12713,6 +12783,25 @@ def drive_save(db, biz, folder, access, path):
     data, mimetype = backup_file(db, biz, path)
     parent, name = (drive_known(db, biz, path.split("/")[0] + "/"), path.split("/", 1)[1]) if "/" in path else (folder, path)
     drive_remember(db, biz, path, gdrive.put_file(access, name, data, mimetype, parent or folder, drive_known(db, biz, path)))
+    if path == FULL_BACKUP_NAME:
+        drive_daily_copy(db, biz, folder, access, data)
+
+
+def drive_daily_copy(db, biz, folder, access, data):
+    """Beside the full backup that each backup replaces, a dated copy of it for each day, so a restore can go back to any of the
+    last DAILY_COPIES_KEPT days. A day's copy is replaced by a later backup the same day; older copies than that are deleted."""
+    parent = drive_known(db, biz, DAILY_COPIES + "/")
+    if not parent:
+        parent = gdrive.make_folder(access, DAILY_COPIES, folder)
+        drive_remember(db, biz, DAILY_COPIES + "/", parent)
+    path = f"{DAILY_COPIES}/Full backup {today_str()}.json"
+    drive_remember(db, biz, path, gdrive.put_file(access, path.split("/", 1)[1], data, "application/json", parent, drive_known(db, biz, path)))
+    copies = sorted(db.all("SELECT path, file_id FROM drive_files WHERE business_id=? AND path LIKE ?", (biz, DAILY_COPIES + "/Full backup %")),
+                    key=lambda r: r["path"], reverse=True)
+    for old in copies[DAILY_COPIES_KEPT:]:
+        gdrive.delete_file(access, old["file_id"])
+        db.execute("DELETE FROM drive_files WHERE business_id=? AND path=?", (biz, old["path"]))
+    db.commit()
 
 
 def drive_finished(db, biz, files):

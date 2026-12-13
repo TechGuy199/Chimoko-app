@@ -5,8 +5,9 @@
     <div>
         <h1>Backups</h1>
         <p class="muted">
-            A copy of every record, kept in Google Drive or on this computer: the books as Excel files, a master workbook with all of them, and every table
-            as a CSV file. Each backup replaces the files from the last one, so the folder always holds the latest copy.
+            A copy of every record, kept in Google Drive or on this computer: a full backup file that the app can restore from, the books as Excel
+            files, a master workbook with all of them, and every table as a CSV file. Each backup replaces the files from the last one, so the folder
+            always holds the latest copy, and Google Drive also keeps a dated copy of the full backup for each of the last 30 days.
         </p>
     </div>
 </div>
@@ -34,8 +35,8 @@
         <noscript><button class="btn small">Save</button></noscript>
     </form>
     <p class="muted hint">
-        The app can only see and change the files it saved itself, nothing else in that Drive. Each backup replaces the files there, and Drive keeps
-        earlier versions of each file for 30 days (in Drive: right-click a file, then File information, then Manage versions).
+        The app can only see and change the files it saved itself, nothing else in that Drive. Each backup replaces the files there, and the
+        folder "Daily copies" keeps the full backup of each of the last 30 days, for a restore from any of them.
     </p>
     <form method="post" action="{{ url_for('drive_disconnect') }}" data-confirm="Disconnect Google Drive? The backups already saved there stay in that Drive.">
         {{ csrf_field() }}<button class="btn ghost small">Disconnect Google Drive</button>
@@ -88,6 +89,21 @@
     </section>
 </div>
 
+<section class="card block" id="restore">
+    <h2>Restore from a backup</h2>
+    <p>If records are lost or the app has to be set up again, put everything back from a full backup: the file <strong>Full backup.json</strong>
+        in the backup folder, or one of the dated copies in Google Drive's "Daily copies" folder.</p>
+    <p class="muted">A restore replaces every record and login there now with the ones in the backup, and signs everyone out. Sign in again
+        with the logins from the backup. <a href="{{ url_for('backup_full') }}">Download a full backup of what is here now</a> first, in case.</p>
+    <form method="post" action="{{ url_for('backup_restore') }}" enctype="multipart/form-data" class="spaced"
+          data-confirm="Replace every record and login in the app with the ones in this backup?">
+        {{ csrf_field() }}
+        <label>Full backup file <input type="file" name="file" accept=".json,.gz,application/json" required></label>
+        <label>Type the company's name, {{ user.business_name }}, to confirm <input name="confirm" autocomplete="off" required></label>
+        <button class="btn danger">Restore this backup</button>
+    </form>
+</section>
+
 <section class="card block">
     <h2>Download one at a time</h2>
     <p class="muted">Each file is made fresh from today's records when you click it.</p>
@@ -95,6 +111,8 @@
         <table>
             <thead><tr><th>File</th><th>What it holds</th><th></th></tr></thead>
             <tbody>
+                <tr><td><strong>Full backup.json</strong> <span class="flow-tag in">Restore</span></td><td>Every record and login in one file, the one a restore puts back</td>
+                    <td class="num"><a class="btn small" href="{{ url_for('backup_full') }}">Download</a></td></tr>
                 {% for key, title in books[:priority] %}
                 <tr><td><strong>{{ title }}.xlsx</strong> <span class="flow-tag in">Priority</span></td><td>{{ {'sales': 'Every invoice by invoice number, every line sold, and deleted invoices', 'purchases': 'Every purchase and every payment to suppliers', 'plantings': 'Every planting record with what was sold and pre-ordered, pre-orders, and seed sowings', 'inventory': 'Every inventory item with its stock value, the POS listings, and every stock adjustment'}[key] }}</td>
                     <td class="num"><a class="btn small" href="{{ url_for('backup_book', key=key) }}">Download</a></td></tr>
