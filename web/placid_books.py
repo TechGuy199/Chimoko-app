@@ -14,6 +14,8 @@ from db import IS_POSTGRES
 
 MARK = "placid_books_loaded"
 FORMAT = "placid-seedlings-books"
+VERSION = 2   # the corrected books: duplicates out, payments ahead of any sale kept as deposits
+DEPOSIT = "Deposit paid ahead, no sale yet (imported)"
 BY = "Placid books (import)"
 NOT_RECORDED = "Not recorded"
 WALK_IN = "Walk-in Customer"
@@ -33,6 +35,8 @@ def parse_upload(raw):
         raise BooksError("that file is not the cleaned books file")
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise BooksError("that file is not the cleaned books file (Placid books 2026.json.gz)")
+    if (data.get("version") or 0) < VERSION:
+        raise BooksError("that is an older copy of the books file, from before the corrections. Download Placid books 2026.json.gz again")
     for part in ("sales", "accounts", "payments"):
         if not isinstance(data.get(part), list):
             raise BooksError("the books file is incomplete")
@@ -138,8 +142,9 @@ def load(db, biz, books, now_stamp):
                     open_inv.append(n)
             else:
                 amount = round(e["amount"], 2)
+                owed = sum(invoices[n]["total"] - invoices[n]["paid"] for n in open_inv)
                 cash.append(("in", amount, "customer_payment", e.get("invoice", ""), a["customer"], "customer", cust, when,
-                             "Payment on account (imported)"))
+                             "Payment on account (imported)" if owed > 0.005 else DEPOSIT))
                 left = amount
                 for n in list(open_inv):
                     inv = invoices[n]
@@ -211,5 +216,5 @@ def load(db, biz, books, now_stamp):
         "money_in": one("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM cashbook WHERE business_id=? AND direction='in' AND recorded_by='" + BY + "'"),
         "money_out": one("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM cashbook WHERE business_id=? AND direction='out' AND recorded_by='" + BY + "'"),
         "purchases": one("SELECT COUNT(*) AS n, COALESCE(SUM(total_cost), 0) AS total FROM procurements WHERE business_id=? AND in_inventory=0"),
-        "customers_in_credit": len(credit_left), "credit_total": round(sum(c for _, c in credit_left), 2),
+        "customers_with_deposits": len(credit_left), "deposits_total": round(sum(c for _, c in credit_left), 2),
     }
