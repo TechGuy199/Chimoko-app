@@ -148,7 +148,7 @@ app.wsgi_app = FollowSaves(app.wsgi_app)
 # (Vercel serves public/** straight from its CDN); it exists so the same URL works in local development.
 #
 # The manifest is made here instead of being a file, so an installed app is named after the business signed in when it was
-# installed, and MS-POS before anyone signs in. The page links it with crossorigin="use-credentials", without which
+# installed, and after the site's company (see site_company) before anyone signs in. The page links it with crossorigin="use-credentials", without which
 # browsers fetch it signed out. Its id stays "/", so it is the same app whichever name it was installed under.
 APP_NAME = "MS-POS"
 APP_BACKGROUND = "#12372a"
@@ -157,7 +157,7 @@ APP_BACKGROUND = "#12372a"
 @app.get("/manifest.json")
 def pwa_manifest():
     user = g.get("user")
-    name = user["business_name"] if user else APP_NAME
+    name = site_name()
     # Shown under the icon on a phone's home screen, where only about 12 characters fit: as many whole words as fit
     short = ""
     for word in name.split():
@@ -300,7 +300,7 @@ def template_globals():
         "csrf_field": csrf_field, "user": g.get("user"), "can": can, "look": appearance_of(g.get("user")), "themes": THEMES,
         "theme_swatches": THEME_SWATCHES, "accents": ACCENTS, "accent_colours": ACCENT_COLOURS, "text_sizes": TEXT_SIZES,
         "fonts": FONTS, "font_files": FONT_FILES, "text_spacings": TEXT_SPACINGS, "dark_themes": DARK_THEMES,
-        "asset": asset, "csrf_token": csrf_token, "inv_link": inv_link, "assistant_on": assistant.enabled_for(g.get("user")),
+        "asset": asset, "site_name": site_name, "csrf_token": csrf_token, "inv_link": inv_link, "assistant_on": assistant.enabled_for(g.get("user")),
         "assistant_phrases": assistant.phrases_of(g.user) if g.get("user") else (assistant.DEFAULT_WAKE, assistant.DEFAULT_STOP),
         "brief_waiting": bool(g.get("user")) and assistant.brief_due(g.user),
         "reminders_waiting": bool(g.get("user")) and assistant.reminders_due(g.user),
@@ -804,34 +804,52 @@ def next_invoice_no(db, biz):
 
 
 # --- ACCOUNTS ---
+# This site belongs to one company. The first business to register owns it; after that nobody can register another one,
+# and the company's admin adds everyone else as operators. Demo companies are no longer offered. ALLOW_SIGNUP=1 lets any
+# number of businesses register (the tests use it to prove two businesses never see each other's records).
 def signup_open(db):
-    # Any number of businesses can register, each seeing only its own records. Set ALLOW_SIGNUP=0 to close registration
-    # once the first business exists (demo companies do not count, so trying the demo first never locks the owner out).
-    if os.environ.get("ALLOW_SIGNUP") != "0":
+    if os.environ.get("ALLOW_SIGNUP") == "1":
         return True
     return db.one(
         "SELECT COUNT(*) AS n FROM users u JOIN businesses b ON b.id = u.business_id WHERE b.demo_expires_at IS NULL"
     )["n"] == 0
 
 
+def site_company(db):
+    """The company this site belongs to, for the pages people see before they sign in: the business named in SITE_COMPANY
+    when one is, otherwise the first business that registered. None until a business exists."""
+    rows = db.all("SELECT id, name, subtitle FROM businesses WHERE demo_expires_at IS NULL ORDER BY id")
+    wanted = " ".join(os.environ.get("SITE_COMPANY", "").lower().split())
+    for row in rows:
+        if wanted and " ".join((row["name"] or "").lower().split()) == wanted:
+            return row
+    return rows[0] if rows else None
+
+
+def site_name(db=None):
+    """The name the site goes by: the signed-in person's business, otherwise the site's company, otherwise MS-POS."""
+    user = g.get("user")
+    if user:
+        return user["business_name"]
+    if "site_name" not in g:
+        try:
+            company = site_company(db or get_db())
+        except DB_ERRORS:
+            company = None
+        g.site_name = company["name"] if company else APP_NAME
+    return g.site_name
+
+
 @app.route("/setup", methods=["GET", "POST"])
 def setup():
     db = get_db()
-    open_ = signup_open(db)
-    # A demo can always be started; a real business only while registration is open
-    demo_only = not open_ or request.args.get("demo") == "1"
+    if not signup_open(db):
+        flash(f"This app belongs to {site_name(db)}. Ask your admin for a login.", "notice")
+        return redirect(url_for("login"))
 
     if request.method == "POST":
-        # The demo-only page has one button, so a browser that does not send which button was pressed still means a demo
-        demo = request.form.get("mode", "demo" if demo_only else "real") == "demo"
-        if not demo and not open_:
-            flash("Registration is closed. Ask your admin for an operator account.", "error")
-            return redirect(url_for("login"))
-        purge_expired_demos(db)
         business, username, password = text("business_name"), text("username"), request.form.get("password", "")
-        if demo and db.one("SELECT COUNT(*) AS n FROM businesses WHERE demo_expires_at IS NOT NULL")["n"] >= DEMO_LIMIT:
-            flash("Too many demos are running right now. Please try again later.", "error")
-        elif not business or not username:
+        if not business or not username:
             flash("Business name and username are required.", "error")
         elif len(password) < 8:
             flash("Choose a password of at least 8 characters.", "error")
@@ -840,11 +858,10 @@ def setup():
         elif db.one("SELECT id FROM users WHERE username=?", (username,)):
             flash("That username is already taken.", "error")
         else:
-            ends = (now() + datetime.timedelta(hours=DEMO_HOURS)).strftime("%Y-%m-%d %H:%M:%S") if demo else None
             try:
                 biz = db.insert(
-                    "INSERT INTO businesses (name, subtitle, contact, cashbook_ready, demo_expires_at) VALUES (?, ?, ?, 1, ?)",
-                    (business, text("subtitle"), text("contact"), ends),
+                    "INSERT INTO businesses (name, subtitle, contact, cashbook_ready) VALUES (?, ?, ?, 1)",
+                    (business, text("subtitle"), text("contact")),
                 )
                 db.execute("INSERT INTO departments (business_id, name) VALUES (?, 'General')", (biz,))
                 db.execute("INSERT INTO categories (business_id, name) VALUES (?, 'General')", (biz,))
@@ -853,33 +870,17 @@ def setup():
                        VALUES (?, ?, ?, 'admin', 1, 1, 1, 1)""",
                     (biz, username, generate_password_hash(password)),
                 )
-                if demo:
-                    # The helpers that record money and stock sign each record with the user making it
-                    signed_in, g.user = g.user, {"id": uid, "business_id": biz, "username": username, "role": "admin"}
-                    try:
-                        fill_demo_data(db, biz)
-                    finally:
-                        g.user = signed_in
                 db.commit()
             except DB_ERRORS:
                 db.rollback()
                 flash("The account could not be created. Please try again.", "error")
             else:
-                if demo:
-                    # Batches due within the release window go on the POS, as they would on any page load of the greenhouse
-                    release_plantings(db, biz)
                 session.clear()
                 session["uid"] = uid
                 session.permanent = True
-                if demo:
-                    flash(
-                        f"Your demo company is ready, filled with sample data. Explore freely: after {DEMO_HOURS} hours it is deleted, "
-                        "together with your login.",
-                        "ok",
-                    )
                 return redirect(url_for("pos"))
 
-    return render_template("setup.html", demo_only=demo_only, signup_open=open_, demo_hours=DEMO_HOURS)
+    return render_template("setup.html")
 
 
 # --- PRIVACY POLICY AND TERMS ---
@@ -924,7 +925,8 @@ def login():
     elif db.one("SELECT COUNT(*) AS n FROM users")["n"] == 0:
         return redirect(url_for("setup"))
 
-    return render_template("login.html", signup_open=signup_open(db))
+    company = site_company(db)
+    return render_template("login.html", company=company)
 
 
 @app.post("/logout")
@@ -934,8 +936,8 @@ def logout():
 
 
 # --- DEMO COMPANIES ---
-# Anyone can start a demo from the registration page, even when registration is closed. The demo company starts filled
-# with sample data and lasts DEMO_HOURS; then the company, every record in it and all its logins are deleted for good.
+# Demos can no longer be started (the site belongs to one company). A demo company started before that still lasts
+# DEMO_HOURS; then the company, every record in it and all its logins are deleted for good, as they always were.
 DEMO_HOURS = 24
 # Demo companies that may exist at once, so the database cannot be filled up by people starting demo after demo
 DEMO_LIMIT = 50

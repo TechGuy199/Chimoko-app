@@ -3,17 +3,15 @@
 {% block content %}
 <div class="card narrow">
     <img class="brand-mark" src="{{ asset('icons/icon.svg') }}" alt="" width="56" height="56">
-    <h1>Sign in to MS-POS</h1>
+    <h1>Sign in to {{ company.name if company else "MS-POS" }}</h1>
+    {% if company and company.subtitle %}<p class="muted center">{{ company.subtitle }}</p>{% endif %}
     <form method="post">
         {{ csrf_field() }}
         <label>Username <input name="username" required autofocus autocomplete="username"></label>
         <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
         <button class="btn primary wide">Sign in</button>
     </form>
-    <p class="muted center">
-        {% if signup_open %}<a href="{{ url_for('setup') }}">Register a new business</a><span class="sep"> · </span>{% endif %}
-        <a href="{{ url_for('setup', demo=1) }}">Try a free 24-hour demo</a>
-    </p>
+    <p class="muted center small">Need a login? Ask your admin to add you.</p>
     <p class="muted center small-print"><a href="{{ url_for('privacy') }}">Privacy Policy</a><span class="sep"> · </span><a href="{{ url_for('terms') }}">Terms and Conditions</a></p>
 </div>
 {% endblock %}

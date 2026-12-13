@@ -1,16 +1,11 @@
 {% extends "base.html" %}
-{% block title %}{{ "Try the Demo" if demo_only else "Register" }} — {% endblock %}
+{% block title %}Set Up — {% endblock %}
 {% block content %}
 <div class="card narrow">
     <img class="brand-mark" src="{{ asset('icons/icon.svg') }}" alt="" width="56" height="56">
-    {% if demo_only %}
-    <h1>Try the App Free for {{ demo_hours }} Hours</h1>
-    <p class="muted">Enter your company details and choose a login. You get a demo company already filled with sample stock, sales,
-        suppliers, customers, payroll and greenhouse batches to explore.</p>
-    {% else %}
-    <h1>Register Your Business</h1>
-    <p class="muted">These details appear on invoices. You become the admin account.</p>
-    {% endif %}
+    <h1>Set Up Your Company</h1>
+    <p class="muted">This app is for one company. These details appear on invoices and across the app, and you become its admin.
+        Once this is done, nobody else can register: you add your staff as operators.</p>
     <form method="post">
         {{ csrf_field() }}
         <label>Company / business name <input name="business_name" required autofocus></label>
@@ -21,16 +16,8 @@
         <label>Repeat password <input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
         <p class="muted small">By continuing you agree to the <a href="{{ url_for('terms') }}" target="_blank">Terms and Conditions</a> and the
             <a href="{{ url_for('privacy') }}" target="_blank">Privacy Policy</a>.</p>
-        {% if not demo_only %}
-        <button class="btn success wide" name="mode" value="real">Create Account</button>
-        {% endif %}
-        <button class="btn {{ 'success' if demo_only else '' }} wide" name="mode" value="demo">Start {{ demo_hours }}-Hour Demo</button>
-        <p class="muted small">The demo comes with sample data. After {{ demo_hours }} hours the demo company, everything in it and this
-            login are deleted for good.</p>
+        <button class="btn success wide">Create Account</button>
     </form>
-    <p class="muted center">
-        {% if demo_only and signup_open %}<a href="{{ url_for('setup') }}">Register a real business instead</a><span class="sep"> · </span>{% endif %}
-        <a href="{{ url_for('login') }}">Back to login</a>
-    </p>
+    <p class="muted center"><a href="{{ url_for('login') }}">Back to login</a></p>
 </div>
 {% endblock %}

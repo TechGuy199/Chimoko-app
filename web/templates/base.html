@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>{% block title %}{% endblock %}{{ user.business_name if user else "MS-POS" }}</title>
+    <title>{% block title %}{% endblock %}{{ site_name() }}</title>
     <link rel="stylesheet" href="{{ asset('styles.css') }}">
     {# The person's typeface (Appearance), loaded without holding up the page (media="print" until it arrives): the device's
        own font shows meanwhile, and offline. "This device's own" loads nothing. #}
@@ -23,14 +23,14 @@
     {# Fetched signed in (use-credentials), so the installed app is named after this business #}
     <link rel="manifest" href="{{ url_for('pwa_manifest') }}" crossorigin="use-credentials">
     <meta name="theme-color" content="#2563eb">
-    <meta name="application-name" content="{{ user.business_name if user else 'MS-POS' }}">
+    <meta name="application-name" content="{{ site_name() }}">
     <link rel="icon" href="{{ asset('icons/icon.svg') }}" type="image/svg+xml">
     <link rel="icon" href="{{ asset('icons/favicon.ico') }}" sizes="32x32">
     <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="{{ user.business_name if user else 'MS-POS' }}">
+    <meta name="apple-mobile-web-app-title" content="{{ site_name() }}">
 </head>
 <body class="{{ 'has-side' if user }}">
 {% if user %}

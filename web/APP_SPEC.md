@@ -72,8 +72,8 @@ db.commit() / db.rollback()
 - Every business-owned table has `business_id INTEGER NOT NULL`, and uniqueness is per business: `UNIQUE (business_id, item_code)`.
 - **Every** query filters on `business_id = g.user["business_id"]`. Fetching by id is always `WHERE id=? AND business_id=?`, so another business's id returns 404.
 - `tests/test_business_separation.py` signs in as two businesses and proves neither can see or change the other's records. Write the same test in the other app.
-- Signup is open unless `ALLOW_SIGNUP=0`. The first user of a business is its `admin`.
-- **Demo companies:** a one-click 24-hour demo filled with sample data (`fill_demo_data`). Expired demos are swept on requests (`sweep_expired_demos`) and deleted with their logins.
+- **One company per site:** `/setup` registers a business only while none exists; after that it sends people to sign in, and the admin adds everyone else as operators (`ALLOW_SIGNUP=1` lets several register, for the tests). Pages seen before sign-in carry the site's company name (`site_company`: the business named in `SITE_COMPANY`, else the first one registered).
+- **Demo companies:** no longer offered. Demos started earlier are still swept when they expire (`sweep_expired_demos`) and deleted with their logins.
 - Account deletion: a user can delete their own login, and an admin can delete the whole business. Both require typing a password or a confirmation phrase, and the last admin cannot delete themselves.
 
 ### Roles and permissions
@@ -346,7 +346,7 @@ Navigation groups as they appear in the sidebar. ★ = admin only.
 - **Settings** ★ `/settings`: business name, subtitle and contact (used on receipts), currency, low-stock threshold, departments (add, rename, merge, delete), alert switches and WhatsApp number, assistant settings, reset the app or clear inventory (danger zone).
 - **Backups** ★ `/backup`.
 - **My Account & Appearance** `/appearance` (any user): look, password, delete my login or my business.
-- Public pages: `/login`, `/setup` (sign up or start a demo), `/privacy`, `/terms`, linked from sign-in, registration and Backups.
+- Public pages: `/login`, `/setup` (first-time set-up of the one company), `/privacy`, `/terms`, linked from sign-in, registration and Backups.
 
 ---
 
@@ -380,7 +380,8 @@ Patterns worth keeping:
 DATABASE_URL / POSTGRES_URL   Postgres (required on Vercel)
 SECRET_KEY                    Flask sessions (required on Vercel)
 APP_TIMEZONE                  default Africa/Lusaka
-ALLOW_SIGNUP                  "0" closes public sign-up
+ALLOW_SIGNUP                  "1" lets more than one business register (tests only)
+SITE_COMPANY                  the business whose name the sign-in page shows (default: the first one registered)
 APP_OPERATOR, APP_CONTACT_EMAIL   shown in the privacy policy and terms
 CRON_SECRET                   protects /cron/*
 VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT   push notifications

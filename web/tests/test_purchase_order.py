@@ -14,6 +14,8 @@ import unittest
 
 for setting in ("DATABASE_URL", "POSTGRES_URL", "VERCEL", "ALLOW_SIGNUP", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
     os.environ.pop(setting, None)
+# The site normally allows one company; these tests register several
+os.environ["ALLOW_SIGNUP"] = "1"
 WEB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WEB)
 
