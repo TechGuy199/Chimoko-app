@@ -3,7 +3,7 @@
 {% block content %}
 <div class="card narrow">
     <img class="brand-mark" src="{{ asset('icons/icon.svg') }}" alt="" width="56" height="56">
-    <h1>Sign in to {{ company.name if company else "MS-POS" }}</h1>
+    <h1>Sign in to {{ company.name if company else site_name() }}</h1>
     {% if company and company.subtitle %}<p class="muted center">{{ company.subtitle }}</p>{% endif %}
     <form method="post">
         {{ csrf_field() }}

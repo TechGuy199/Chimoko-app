@@ -343,7 +343,7 @@ small { font-size: var(--text-xs); line-height: 1.5; }
     transition: background-color 0.3s var(--ease), border-color 0.3s var(--ease), box-shadow 0.25s var(--ease), transform 0.25s var(--ease);
 }
 .card.narrow { max-width: 420px; margin: 8vh auto 0; }
-/* The MS-POS logo above the sign-in and registration forms */
+/* The company's logo above the sign-in and registration forms */
 .brand-mark { display: block; width: 56px; height: 56px; margin: 0 0 14px; border-radius: 14px; box-shadow: 0 8px 24px var(--shadow); }
 .card.block { margin-top: 18px; }
 .card.narrow-form { max-width: 560px; }
@@ -1095,99 +1095,64 @@ form.is-sending button[type="submit"], form.is-sending button:not([type]) { opac
     .split > .grow, .split > .side { flex-basis: auto; width: 100%; }
 }
 
-/* ---------- Launch screen (splash.js): the book and pen, then the infinity loop ---------- */
+/* ---------- Launch screen (splash.js): seedlings grow, then the company's name pops up ---------- */
 html.splash-on body { overflow: hidden; }
 /* Covers the page from the first paint, until the launch screen itself is in place */
-html.splash-on::after { content: ""; position: fixed; inset: 0; z-index: 9998; background: var(--bg); }
+html.splash-on::after { content: ""; position: fixed; inset: 0; z-index: 9998; background: #0e2a1d; }
 .splash {
     position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 24px 16px;
-    background: var(--bg);
-    color: var(--text); text-align: center; transition: opacity 0.5s var(--ease), visibility 0.5s;
+    background: radial-gradient(120% 90% at 50% 38%, #1b4d33 0%, #0e2a1d 62%, #08190f 100%);
+    color: #eaf7ee; text-align: center; transition: opacity 0.5s ease, visibility 0.5s;
 }
 .splash.done { opacity: 0; visibility: hidden; }
 .splash-skip {
-    position: absolute; top: 14px; right: 14px; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 999px;
-    background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer;
+    position: absolute; top: 14px; right: 14px; padding: 6px 12px; border: 1px solid rgba(234, 247, 238, 0.25); border-radius: 999px;
+    background: transparent; color: rgba(234, 247, 238, 0.7); font: inherit; font-size: 12px; cursor: pointer;
 }
-.splash-skip:hover, .splash-skip:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
-.splash-inner { width: min(460px, 100%); display: grid; justify-items: center; gap: 10px; }
-.splash-stage { position: relative; width: 240px; height: 160px; margin-bottom: 8px; }
-.splash-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.splash-skip:hover, .splash-skip:focus-visible { color: #fff; border-color: #6fd08c; outline: none; }
+.splash-inner { width: min(460px, 100%); display: grid; justify-items: center; gap: 6px; }
+.splash-garden { width: min(260px, 70vw); height: auto; overflow: visible; }
 
-/* The book: the cover, then both pages opening out from the spine */
-.book-cover { fill: color-mix(in srgb, var(--primary) 55%, var(--bg)); opacity: 0; }
-.book-page { fill: var(--surface-alt); stroke: var(--line-strong); stroke-width: 1; }
-.book-line { fill: none; stroke: rgba(var(--ink), 0.16); stroke-width: 2; stroke-linecap: round; opacity: 0; }
-.book-spine { stroke: color-mix(in srgb, var(--primary) 60%, var(--text)); stroke-width: 2; opacity: 0; }
-.book-left, .book-right { transform-box: fill-box; transform: scaleX(0.04); }
-.book-left { transform-origin: right center; }
-.book-right { transform-origin: left center; }
-.splash.play .book-cover { animation: splash-fade 0.2s var(--ease) forwards; }
-.splash.play .book-spine { animation: splash-fade 0.2s 0.15s var(--ease) forwards; }
-.splash.play .book-left { animation: book-open 0.4s 0.05s var(--ease) forwards; }
-.splash.play .book-right { animation: book-open 0.4s 0.1s var(--ease) forwards; }
-.splash.play .book-line { animation: splash-fade 0.25s 0.45s var(--ease) forwards; }
-
-/* The pen writing three lines on the right-hand page */
-.ink { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
-.splash.play .ink-1 { animation: ink-write 0.3s 0.55s linear forwards; }
-.splash.play .ink-2 { animation: ink-write 0.25s 0.87s linear forwards; }
-.splash.play .ink-3 { animation: ink-write 0.2s 1.14s linear forwards; }
-.pen { opacity: 0; transform: translate(122px, 56px); }
-.pen-body { fill: color-mix(in srgb, var(--text) 85%, var(--primary)); }
-.pen-band { fill: var(--gold-text); }
-.pen-nib { fill: var(--accent); }
-.splash.play .pen { animation: splash-fade 0.15s 0.45s forwards, pen-write 0.8s 0.55s linear forwards; }
-
-/* Then the book gives way to the infinity loop, with a light running round it */
-.splash-book, .splash-infinity { transition: opacity 0.45s var(--ease), transform 0.45s var(--ease); }
-.splash-infinity { opacity: 0; transform: scale(0.88); }
-.splash.loop .splash-book { opacity: 0; transform: scale(0.84) translateY(-6px); }
-.splash.loop .splash-infinity { opacity: 1; transform: none; transition-delay: 0.12s; }
-.inf-track { fill: none; stroke: rgba(var(--ink), 0.12); stroke-width: 7; }
-.inf-run { fill: none; stroke: var(--primary); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 0.22 0.78; animation: inf-run 1.6s linear infinite; }
-.inf-dot { fill: var(--text); filter: drop-shadow(0 0 6px var(--accent)); }
+/* The soil, then each seedling's stem drawn upward and its two leaves opening, one after another */
+.splash-soil { fill: #5a3d26; opacity: 0; }
+.sprout-stem { fill: none; stroke: #7ccf8e; stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.sprout-leaf { fill: #4cbb6c; transform: scale(0); }
+.leaf-r { fill: #6fd08c; }
+.sprout { transform-box: fill-box; transform-origin: 50% 100%; }
+.splash.play .splash-soil { animation: splash-fade 0.25s ease forwards; }
+.splash.play .sprout-stem { animation: stem-grow 0.55s cubic-bezier(.3, .7, .3, 1) forwards; }
+.splash.play .sprout-leaf { animation: leaf-open 0.45s cubic-bezier(.3, 1.5, .5, 1) forwards; }
+.splash.play .s1 .sprout-stem { animation-delay: 0.15s; }
+.splash.play .s2 .sprout-stem { animation-delay: 0.3s; }
+.splash.play .s3 .sprout-stem { animation-delay: 0.45s; }
+.splash.play .s1 .sprout-leaf { animation-delay: 0.6s; }
+.splash.play .s2 .sprout-leaf { animation-delay: 0.75s; }
+.splash.play .s3 .sprout-leaf { animation-delay: 0.9s; }
+.splash.play .s1 .leaf-r { animation-delay: 0.68s; }
+.splash.play .s2 .leaf-r { animation-delay: 0.83s; }
+.splash.play .s3 .leaf-r { animation-delay: 0.98s; }
+/* Still loading after the name has shown: a gentle sway in the breeze */
+.splash.wait .sprout { animation: sprout-sway 1.8s ease-in-out infinite alternate; }
+.splash.wait .s2 { animation-delay: 0.3s; }
+.splash.wait .s3 { animation-delay: 0.6s; }
 
 .splash-brand {
-    margin: 0; font-size: clamp(30px, 8vw, 46px); font-weight: 800; letter-spacing: 0.08em;
-    color: var(--text-bright);
-    opacity: 0; transform: translateY(8px);
+    margin: 4px 0 0; font-size: clamp(30px, 8.5vw, 48px); font-weight: 800; letter-spacing: 0.01em; line-height: 1.1;
+    background: linear-gradient(90deg, #eaf7ee 0%, #9be3ae 50%, #eaf7ee 100%) 0 0 / 200% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    opacity: 0; transform: scale(0.6) translateY(10px);
 }
-.splash-tagline { margin: 0; max-width: 46ch; color: var(--text-muted); font-size: 12px; font-weight: 650; letter-spacing: 0.16em; text-transform: uppercase; opacity: 0; }
-.splash.play .splash-brand { animation: brand-in 0.6s 0.15s var(--ease) forwards, brand-shine 3s 0.8s linear infinite; }
-.splash.play .splash-tagline { animation: splash-fade 0.6s 0.45s var(--ease) forwards; }
-.splash-bar { width: min(240px, 70%); height: 3px; margin-top: 14px; border-radius: 3px; background: rgba(var(--ink), 0.1); overflow: hidden; }
-.splash-bar i { display: block; width: 100%; height: 100%; background: var(--primary); transform: scaleX(0); transform-origin: left; }
-.splash.play .splash-bar i { animation: bar-fill 1.4s var(--ease) forwards; }
-.splash-tip { min-height: 3.2em; margin: 6px 0 0; max-width: 40ch; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
-.splash-tip span { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 4px; background: rgba(var(--ink), 0.08); color: var(--accent); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.splash-tip em { font-style: normal; opacity: 0; transition: opacity 0.22s; }
-.splash-tip em.in { opacity: 1; }
+.splash.play .splash-brand { animation: brand-pop 0.55s 1.2s cubic-bezier(.3, 1.6, .5, 1) forwards, brand-shine 2.4s 1.8s linear infinite; }
 
 @keyframes splash-fade { to { opacity: 1; } }
-@keyframes book-open { from { transform: scaleX(0.04); } to { transform: scaleX(1); } }
-@keyframes ink-write { to { stroke-dashoffset: 0; } }
-@keyframes pen-write {
-    0% { transform: translate(122px, 56px); }
-    10% { transform: translate(134px, 53px); }
-    20% { transform: translate(148px, 57px); }
-    30% { transform: translate(170px, 55px); }
-    37% { transform: translate(182px, 56px); }
-    41% { transform: translate(122px, 72px); }
-    52% { transform: translate(140px, 69px); }
-    64% { transform: translate(158px, 73px); }
-    73% { transform: translate(170px, 72px); }
-    77% { transform: translate(122px, 88px); }
-    88% { transform: translate(140px, 85px); }
-    100% { transform: translate(158px, 88px); }
-}
-@keyframes inf-run { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
-@keyframes brand-in { to { opacity: 1; transform: none; } }
+@keyframes stem-grow { to { stroke-dashoffset: 0; } }
+@keyframes leaf-open { from { transform: scale(0) rotate(-20deg); } to { transform: scale(1) rotate(0); } }
+@keyframes sprout-sway { from { transform: rotate(-2.5deg); } to { transform: rotate(2.5deg); } }
+@keyframes brand-pop { to { opacity: 1; transform: none; } }
 @keyframes brand-shine { from { background-position: 200% 0; } to { background-position: 0 0; } }
-@keyframes bar-fill { to { transform: scaleX(1); } }
 
 /* Reduced motion: no movement, just the finished picture for a moment */
-.splash.calm *, .splash.calm { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.2s !important; }
+.splash.calm *, .splash.calm { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.2s !important; }
 @media print { .splash { display: none !important; } html.splash-on::after { display: none; } }
 
 /* ---------- The assistant (assistant.js): a button on every page, and a chat panel docked beside the page ---------- */

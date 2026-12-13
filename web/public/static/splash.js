@@ -1,10 +1,11 @@
-// Launch screen: "MS-FINTECH - Building custom specialised software for every business". A book opens and a pen writes in it
-// (about a second and a half), with a tip about the app underneath, while the page loads behind it. It ends as soon as the page is
-// ready (never before the book has opened, never after 4 seconds); if the page is still loading, an infinity loop runs meanwhile.
-// It shows every time the app is opened (once per tab or window), not on every page inside it. Skip (or Esc) ends it at once.
-// Loaded in the page head, so it can cover the page before anything is painted. Pure CSS and SVG: nothing extra to download.
+// Launch screen: three seedlings grow out of the soil, then the company's name pops up and holds for a moment before the app
+// opens (about three seconds in all). It ends once the page is ready and the name has shown, never after 6 seconds; if the page
+// is still loading, the seedlings sway until it is. It shows each time the app is opened (once per tab or window), not on every
+// page inside it. Skip (or Esc) ends it at once. Loaded in the page head with the name in data-name, so it covers the page before
+// anything is painted. Pure CSS and SVG: nothing extra to download.
 (function () {
     const KEY = "ms-splash-shown";
+    const script = document.currentScript;
     try {
         if (sessionStorage.getItem(KEY)) return;   // already shown since the app was opened in this tab
         sessionStorage.setItem(KEY, "1");
@@ -12,71 +13,49 @@
         return;   // storage blocked: better no launch screen than one on every page
     }
 
+    // The name as people say it: "PLACID SEEDLINGS" typed in capitals shows as "Placid Seedlings"
+    let name = ((script && script.dataset.name) || "Placid Seedlings").trim();
+    if (name === name.toUpperCase()) name = name.toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+
     const root = document.documentElement;
     const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const BOOK_MS = calm ? 300 : 1400;   // the book has opened and the pen written: the shortest it shows
-    const MAX_MS = 4000;                 // the longest, however slow the page
-    const TIPS = [
-        "Scan a barcode into the POS search and press Enter: it goes straight into the cart.",
-        "Count your cash, bank, Airtel Money and MTN Money once in Accounts; every payment keeps them up to date.",
-        "A customer's pre-orders are kept together and collected on one invoice.",
-        "Back up at the end of the day: every book lands in a folder on your computer.",
-        "Search Planting Records by batch number, or filter by the day a batch is ready.",
-        "Log a whole team's work at once with “Everyone on this plot” in Daily Activities.",
-        "Lowering a payment asks which account the money goes back to, so balances stay right.",
-        "Combine duplicate supplier statements by ticking them and giving them one name.",
-        "Every table fits the screen; on a phone, swipe a wide one sideways.",
-        "Small edits open on top of the page you are on and close the moment you save.",
-    ];
+    const SHOWN_MS = calm ? 900 : 2900;   // grown, name popped up and held: the shortest it shows
+    const MAX_MS = 6000;                  // the longest, however slow the page
     root.classList.add("splash-on");
 
-    // The infinity: two loops meeting in the middle
-    const LOOP = "M100 50 C 125 18, 172 18, 172 50 C 172 82, 125 82, 100 50 C 75 18, 28 18, 28 50 C 28 82, 75 82, 100 50 Z";
+    // One seedling: a stem drawn from the soil up, and two leaves that open at its top
+    function seedling(x, height, cls) {
+        const top = 120 - height;
+        return '<g class="sprout ' + cls + '">' +
+            '<path class="sprout-stem" pathLength="1" d="M' + x + " 120 C " + (x - 4) + " " + (120 - height * 0.4) + ", " + (x + 4) + " " +
+            (120 - height * 0.7) + ", " + x + " " + top + '"/>' +
+            '<path class="sprout-leaf leaf-l" d="M' + x + " " + top + " C " + (x - 10) + " " + (top - 14) + ", " + (x - 30) + " " + (top - 12) +
+            ", " + (x - 34) + " " + (top - 2) + " C " + (x - 26) + " " + (top + 6) + ", " + (x - 10) + " " + (top + 6) + ", " + x + " " + top + ' Z"' +
+            ' style="transform-origin:' + x + "px " + top + 'px"/>' +
+            '<path class="sprout-leaf leaf-r" d="M' + x + " " + top + " C " + (x + 10) + " " + (top - 14) + ", " + (x + 30) + " " + (top - 12) +
+            ", " + (x + 34) + " " + (top - 2) + " C " + (x + 26) + " " + (top + 6) + ", " + (x + 10) + " " + (top + 6) + ", " + x + " " + top + ' Z"' +
+            ' style="transform-origin:' + x + "px " + top + 'px"/>' +
+            "</g>";
+    }
 
     function build() {
         const splash = document.createElement("div");
         splash.className = "splash";
         splash.setAttribute("role", "status");
-        splash.setAttribute("aria-label", "Loading MS-FINTECH");
+        splash.setAttribute("aria-label", "Opening " + name);
         splash.innerHTML =
             '<button type="button" class="splash-skip">Skip</button>' +
             '<div class="splash-inner">' +
-            '<div class="splash-stage" aria-hidden="true">' +
-            // The book opening, and the pen writing on the right-hand page
-            '<svg class="splash-book" viewBox="0 0 220 150">' +
-            '<path class="book-cover" d="M14 34 Q110 22 206 34 L206 132 Q110 120 14 132 Z"/>' +
-            '<g class="book-left"><path class="book-page" d="M22 36 Q66 26 110 40 L110 126 Q66 114 22 124 Z"/>' +
-            '<path class="book-line" d="M36 56 H96 M36 70 H92 M36 84 H96 M36 98 H82"/></g>' +
-            '<g class="book-right"><path class="book-page" d="M110 40 Q154 26 198 36 L198 124 Q154 114 110 126 Z"/>' +
-            '<path class="ink ink-1" pathLength="1" d="M122 56 q6 -5 12 0 t12 0 t12 0 t12 0 t12 0"/>' +
-            '<path class="ink ink-2" pathLength="1" d="M122 72 q6 -5 12 0 t12 0 t12 0 t12 0"/>' +
-            '<path class="ink ink-3" pathLength="1" d="M122 88 q6 -5 12 0 t12 0 t12 0"/></g>' +
-            '<path class="book-spine" d="M110 40 L110 126"/>' +
-            '<g class="pen"><g transform="rotate(35)">' +
-            '<rect class="pen-body" x="-3.2" y="-40" width="6.4" height="30" rx="2"/>' +
-            '<rect class="pen-band" x="-3.2" y="-16" width="6.4" height="4"/>' +
-            '<path class="pen-nib" d="M-3.2 -12 L3.2 -12 L0 0 Z"/></g></g>' +
+            '<svg class="splash-garden" viewBox="0 0 240 140" aria-hidden="true">' +
+            seedling(70, 42, "s1") + seedling(120, 66, "s2") + seedling(170, 50, "s3") +
+            '<path class="splash-soil" d="M18 122 Q120 112 222 122 L222 132 Q120 124 18 132 Z"/>' +
             "</svg>" +
-            // The infinity loop, with a light running round it
-            '<svg class="splash-infinity" viewBox="0 0 200 100">' +
-            '<path class="inf-track" d="' + LOOP + '"/>' +
-            '<path class="inf-run" pathLength="1" d="' + LOOP + '"/>' +
-            '<circle class="inf-dot" r="4.5"><animateMotion dur="1.6s" repeatCount="indefinite" path="' + LOOP + '"/></circle>' +
-            "</svg>" +
-            "</div>" +
-            '<h1 class="splash-brand">MS-FINTECH</h1>' +
-            '<p class="splash-tagline">Building custom specialised software for every business</p>' +
-            '<div class="splash-bar"><i></i></div>' +
-            '<p class="splash-tip" aria-live="polite"><span>Tip</span><em></em></p>' +
+            '<h1 class="splash-brand"></h1>' +
             "</div>";
+        splash.querySelector(".splash-brand").textContent = name;
         document.body.insertBefore(splash, document.body.firstChild);
 
-        // One tip, chosen at random
-        const tip = splash.querySelector(".splash-tip em");
-        tip.textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
-        tip.classList.add("in");
-
-        let ended = false, loaded = document.readyState === "complete", opened = false;
+        let ended = false, loaded = document.readyState === "complete", shown = false;
         function finish() {
             if (ended) return;
             ended = true;
@@ -91,15 +70,14 @@
 
         if (calm) splash.classList.add("calm");
         requestAnimationFrame(function () { splash.classList.add("play"); });
-        // Once the book is open: gone if the page is ready, otherwise the loop runs until it is
         setTimeout(function () {
-            opened = true;
+            shown = true;
             if (loaded) finish();
-            else splash.classList.add("loop");
-        }, BOOK_MS);
+            else splash.classList.add("wait");   // still loading: the seedlings sway until it is ready
+        }, SHOWN_MS);
         window.addEventListener("load", function () {
             loaded = true;
-            if (opened) finish();
+            if (shown) finish();
         });
         setTimeout(finish, MAX_MS);
     }

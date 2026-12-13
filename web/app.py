@@ -150,7 +150,7 @@ app.wsgi_app = FollowSaves(app.wsgi_app)
 # The manifest is made here instead of being a file, so an installed app is named after the business signed in when it was
 # installed, and after the site's company (see site_company) before anyone signs in. The page links it with crossorigin="use-credentials", without which
 # browsers fetch it signed out. Its id stays "/", so it is the same app whichever name it was installed under.
-APP_NAME = "MS-POS"
+APP_NAME = os.environ.get("SITE_COMPANY", "").strip() or "Placid Seedlings"
 APP_BACKGROUND = "#12372a"
 
 
@@ -180,7 +180,7 @@ def pwa_manifest():
         "display_override": ["window-controls-overlay", "standalone"],
         "orientation": "any",
         "background_color": APP_BACKGROUND,
-        "theme_color": "#2563eb",
+        "theme_color": APP_BACKGROUND,
         "icons": icons,
     }
     return Response(json.dumps(manifest), mimetype="application/manifest+json", headers={"Cache-Control": "no-store", "Vary": "Cookie"})
@@ -827,7 +827,7 @@ def site_company(db):
 
 
 def site_name(db=None):
-    """The name the site goes by: the signed-in person's business, otherwise the site's company, otherwise MS-POS."""
+    """The name the site goes by: the signed-in person's business, otherwise the site's company, otherwise APP_NAME."""
     user = g.get("user")
     if user:
         return user["business_name"]
@@ -890,7 +890,7 @@ LEGAL_EFFECTIVE = "10 November 2026"
 
 def legal_facts():
     return {
-        "app": "MS-POS", "effective": LEGAL_EFFECTIVE, "site": request.host_url.rstrip("/").replace("http://", "https://") if ON_VERCEL else request.host_url.rstrip("/"),
+        "app": site_name(), "effective": LEGAL_EFFECTIVE, "site": request.host_url.rstrip("/").replace("http://", "https://") if ON_VERCEL else request.host_url.rstrip("/"),
         "operator": os.environ.get("APP_OPERATOR", "").strip() or "TechGuy", "contact": os.environ.get("APP_CONTACT_EMAIL", "").strip(),
     }
 
