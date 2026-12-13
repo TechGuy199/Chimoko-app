@@ -1,40 +1,42 @@
 """A one-off load of Placid Seedlings' 2026 books (daily cash sales, customer accounts, daily cash payments) into the app.
 
-The books were cleaned off the app into one JSON (data/placid-books.enc), encrypted with a key that only the server has
-(PLACID_BOOKS_KEY). /internal/load-placid-books puts them in once, in one transaction, into the only company; app_meta remembers
-it was done, so a second call does nothing. Delete the key afterwards and the file can never be read again.
+The books were cleaned off the app into one file (Placid books 2026.json.gz). An admin uploads it once on the Backups page
+(/backup/import-books); it goes in, in one transaction, and app_meta remembers it was done, so a second upload does nothing.
+No copy of the books is kept in the code.
 
 Money is entered as 'Not recorded' (how it was paid is not in the books), so the cash, bank and mobile money balances in
 Accounts are not moved by a year of history.
 """
-import base64
 import gzip
-import hashlib
 import json
-import os
 
 from db import IS_POSTGRES
 
-DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "placid-books.enc")
 MARK = "placid_books_loaded"
+FORMAT = "placid-seedlings-books"
 BY = "Placid books (import)"
 NOT_RECORDED = "Not recorded"
 WALK_IN = "Walk-in Customer"
 
 
-def key():
-    return os.environ.get("PLACID_BOOKS_KEY", "").strip()
+class BooksError(ValueError):
+    pass
 
 
-def go_token():
-    """What /internal/load-placid-books must be given: made from the key, so it is useless without the server."""
-    return hashlib.sha256(("go:" + key()).encode("utf-8")).hexdigest()[:24] if key() else ""
-
-
-def read_books():
-    from cryptography.fernet import Fernet
-    with open(DATA_FILE, "rb") as f:
-        return json.loads(gzip.decompress(Fernet(key().encode("ascii")).decrypt(f.read())))
+def parse_upload(raw):
+    """The uploaded file (gzip or plain JSON) as the books, or BooksError if it is not the cleaned books file."""
+    try:
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        raise BooksError("that file is not the cleaned books file")
+    if not isinstance(data, dict) or data.get("format") != FORMAT:
+        raise BooksError("that file is not the cleaned books file (Placid books 2026.json.gz)")
+    for part in ("sales", "accounts", "payments"):
+        if not isinstance(data.get(part), list):
+            raise BooksError("the books file is incomplete")
+    return data
 
 
 def _ids(db, table, n):

@@ -89,6 +89,20 @@
     </section>
 </div>
 
+{% if not books_loaded %}
+<section class="card block" id="import-books">
+    <h2>Bring in the 2026 books</h2>
+    <p>Upload the file <strong>Placid books 2026.json.gz</strong> to add the cleaned 2026 cash sales, customer accounts and cash payments.
+        It goes in once: this box goes away after.</p>
+    <form method="post" action="{{ url_for('backup_import_books') }}" enctype="multipart/form-data" class="spaced"
+          data-confirm="Add the 2026 books to the app? This is done once.">
+        {{ csrf_field() }}
+        <label>Books file <input type="file" name="file" accept=".gz,.json,application/json,application/gzip" required></label>
+        <button class="btn">Add the 2026 books</button>
+    </form>
+</section>
+{% endif %}
+
 <section class="card block" id="restore">
     <h2>Restore from a backup</h2>
     <p>If records are lost or the app has to be set up again, put everything back from a full backup: the file <strong>Full backup.json</strong>
