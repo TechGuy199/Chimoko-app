@@ -170,13 +170,13 @@ self.addEventListener("fetch", (event) => {
 // app's icon gets the unread count. Tapping it opens what the alert is about (and marks it read), in an open window of the app if there is one.
 self.addEventListener("push", (event) => {
     let data = {};
-    try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: "MS-POS", body: event.data ? event.data.text() : "" }; }
+    try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: "New alert", body: event.data ? event.data.text() : "" }; }
     const badge = self.navigator && self.navigator.setAppBadge
         ? (data.unread ? self.navigator.setAppBadge(data.unread) : self.navigator.clearAppBadge()).catch(() => null)
         : Promise.resolve();
     event.waitUntil(Promise.all([
         badge,
-        self.registration.showNotification(data.title || "MS-POS", {
+        self.registration.showNotification(data.title || "New alert", {
             body: data.body || "", tag: data.tag || undefined, data: { url: data.url || "/notifications" },
             icon: "/static/icons/icon-192.png", badge: "/static/icons/icon-192.png",
         }),

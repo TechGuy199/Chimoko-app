@@ -172,7 +172,7 @@ def pwa_manifest():
     manifest = {
         "name": name,
         "short_name": short or name[:12],
-        "description": f"{APP_NAME}: inventory, point of sale, procurement, HR and greenhouse management" + (f" for {name}." if user else "."),
+        "description": f"{name}: inventory, point of sale, procurement, HR and greenhouse management.",
         "id": "/",
         "start_url": "/?source=pwa",
         "scope": "/",
