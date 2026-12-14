@@ -218,3 +218,68 @@ def load(db, biz, books, now_stamp):
         "purchases": one("SELECT COUNT(*) AS n, COALESCE(SUM(total_cost), 0) AS total FROM procurements WHERE business_id=? AND in_inventory=0"),
         "customers_with_deposits": len(credit_left), "deposits_total": round(sum(c for _, c in credit_left), 2),
     }
+
+
+def load_rest(db, biz, books, now_stamp):
+    """For books whose sales and purchases already came in through the CSV imports: writes only what the CSVs could not
+    carry, the other payments (wages, transport and the like) and the money customers paid ahead that no sale has used yet.
+    Sales, purchases and payments that settled a sale are left alone, so nothing is counted twice. The caller holds the
+    lock and commits. Returns what was written."""
+    customers, by_name, by_phone = {}, {}, {}
+    for c in db.all("SELECT id, name, phone, name_key, phone_key FROM customers WHERE business_id=?", (biz,)):
+        customers[(c["name_key"], c["phone_key"])] = c["id"]
+        if c["name_key"]:
+            by_name.setdefault(c["name_key"], set()).add(c["id"])
+        if c["phone_key"]:
+            by_phone.setdefault(c["phone_key"], set()).add(c["id"])
+    added = []
+
+    def customer(name, phone, when):
+        nk, pk = _name_key(name), _phone_key(phone)
+        if not nk and not pk:
+            return None
+        if (nk, pk) in customers:
+            return customers[(nk, pk)]
+        if len(by_name.get(nk, ())) == 1:
+            return next(iter(by_name[nk]))
+        if not nk and len(by_phone.get(pk, ())) == 1:
+            return next(iter(by_phone[pk]))
+        new_id = _ids(db, "customers", 1)[0]
+        db.execute("INSERT INTO customers (id, business_id, name, phone, name_key, phone_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (new_id, biz, name or phone, phone or "", nk, pk, when))
+        customers[(nk, pk)] = new_id
+        added.append(new_id)
+        return new_id
+
+    rows = []
+    # Deposits: replay each account in date order, sales first on a day, as load() does; what is left paid ahead at the end
+    deposits = []
+    for a in books["accounts"]:
+        owed, credit, last = 0.0, 0.0, ""
+        for e in sorted(a["entries"], key=lambda e: (e["date"], 0 if e["kind"] == "sale" else 1)):
+            amount = round(e["amount"], 2)
+            if e["kind"] == "sale":
+                used = min(credit, amount)
+                credit, owed = round(credit - used, 2), round(owed + amount - used, 2)
+            else:
+                pays = min(owed, amount)
+                owed, credit = round(owed - pays, 2), round(credit + amount - pays, 2)
+                last = e["date"]
+        if credit > 0.005:
+            cid = customer(a["customer"], a["phone"], last)
+            deposits.append(credit)
+            rows.append([biz, "in", credit, NOT_RECORDED, "", "customer_payment", (a["customer"] or "")[:100], DEPOSIT, "customer", cid,
+                         last + " 12:00:00", BY, now_stamp])
+    others = [p for p in books["payments"] if p["category"] != "PURCHASE"]
+    for p in others:
+        desc = p["label"] + (f": {p['description']}" if p["description"] and p["description"].lower() != p["label"].lower() else "")
+        rows.append([biz, "out", p["amount"], NOT_RECORDED, "", p["category"], p["party"][:100], desc[:200], "import", None,
+                     p["date"] + " 12:00:00", BY, now_stamp])
+    db.many("""INSERT INTO cashbook (business_id, direction, amount, method, reference, category, party, description, source, source_id, occurred_at,
+                                     recorded_by, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", rows)
+    return {
+        "rest_only": True,
+        "customers_added": len(added),
+        "money_out": {"n": len(others), "total": round(sum(p["amount"] for p in others), 2)},
+        "customers_with_deposits": len(deposits), "deposits_total": round(sum(deposits), 2),
+    }

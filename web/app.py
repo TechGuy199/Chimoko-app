@@ -12580,7 +12580,12 @@ def backup_import_books():
             db.rollback()
             flash("The 2026 books are already in, so nothing was added again.", "info")
             return redirect(url_for("backup_page"))
-        result = placid_books.load(db, biz, books, now().strftime("%Y-%m-%d %H:%M:%S"))
+        # Sales already in (the CSV imports) means only the rest goes in: other payments and deposits, never the sales again
+        stamp = now().strftime("%Y-%m-%d %H:%M:%S")
+        if db.one("SELECT COUNT(*) AS n FROM invoices WHERE business_id=?", (biz,))["n"]:
+            result = placid_books.load_rest(db, biz, books, stamp)
+        else:
+            result = placid_books.load(db, biz, books, stamp)
         db.execute("INSERT INTO app_meta (key, value) VALUES (?, ?)", (placid_books.MARK, json.dumps(result, default=str)))
         db.commit()
     except Exception:
@@ -12589,8 +12594,13 @@ def backup_import_books():
         flash("Nothing was added: the books could not be loaded, so everything is as it was.", "error")
         return redirect(url_for("backup_page") + "#import-books")
     app.logger.warning("Placid books loaded: %s", json.dumps(result, default=str))
-    inv, out = result["invoices"], result["money_out"]
-    flash(f"The 2026 books are in: {inv['n']} sales worth K{float(inv['total']):,.2f} and {out['n']} payments worth K{float(out['total']):,.2f}.", "success")
+    out = result["money_out"]
+    if result.get("rest_only"):
+        flash(f"The sales were already in, so only the rest was added: {out['n']} other payments worth K{float(out['total']):,.2f} and "
+              f"K{float(result['deposits_total']):,.2f} paid ahead by {result['customers_with_deposits']} customers.", "success")
+    else:
+        inv = result["invoices"]
+        flash(f"The 2026 books are in: {inv['n']} sales worth K{float(inv['total']):,.2f} and {out['n']} payments worth K{float(out['total']):,.2f}.", "success")
     return redirect(url_for("backup_page"))
 
 
