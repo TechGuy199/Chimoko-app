@@ -97,7 +97,7 @@
     <form method="post" action="{{ url_for('backup_import_books') }}" enctype="multipart/form-data" class="spaced"
           data-confirm="Add the 2026 books to the app? This is done once.">
         {{ csrf_field() }}
-        <label>Books file <input type="file" name="file" accept=".gz,.json,application/json,application/gzip" required></label>
+        <label>Books file <input type="file" name="file" required></label>
         <button class="btn">Add the 2026 books</button>
     </form>
 </section>
@@ -112,7 +112,7 @@
     <form method="post" action="{{ url_for('backup_restore') }}" enctype="multipart/form-data" class="spaced"
           data-confirm="Replace every record and login in the app with the ones in this backup?">
         {{ csrf_field() }}
-        <label>Full backup file <input type="file" name="file" accept=".json,.gz,application/json" required></label>
+        <label>Full backup file <input type="file" name="file" required></label>
         <label>Type the company's name, {{ user.business_name }}, to confirm <input name="confirm" autocomplete="off" required></label>
         <button class="btn danger">Restore this backup</button>
     </form>
