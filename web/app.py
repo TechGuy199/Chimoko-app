@@ -201,6 +201,10 @@ class PreorderGone(Exception):
     pass
 
 
+class PrepayShort(Exception):
+    pass
+
+
 # --- REQUEST PLUMBING ---
 def get_db():
     if "db" not in g:
@@ -1181,7 +1185,12 @@ def pos():
         "expenditure": totals["paid"],
         "payable": totals["payable"],
     }
-    known_customers = db.all("SELECT name, phone FROM customers WHERE business_id=? ORDER BY name LIMIT 1000", (biz,))
+    known_customers = db.all("SELECT id, name, phone FROM customers WHERE business_id=? ORDER BY name LIMIT 1000", (biz,))
+    ahead = {cid: p["held"] for cid, p in prepayments_held(db, biz).items() if p["held"] > 0.005}
+    listed = {kc["id"] for kc in known_customers}
+    known_customers += [dict(c) for c in db.all("SELECT id, name, phone FROM customers WHERE business_id=?", (biz,)) if c["id"] in ahead and c["id"] not in listed]
+    for kc in known_customers:
+        kc["ahead"] = ahead.get(kc["id"], 0.0)
     # Pre-orders sent here by "Generate invoice": they go into the cart at the quantity and price agreed when they were placed
     preorder_lines, problem = pos_preorders(db, biz, request.args.getlist("preorder", type=int))
     if problem:
@@ -1412,7 +1421,12 @@ def record_sale(offline=None):
             raise SaleRefused("A partial payment must be more than zero and less than the invoice total.", back)
     # Whatever is paid now goes to Accounts with how it was paid: cash, bank or mobile money
     method, reference = NOT_RECORDED, ""
-    if amount_paid > 0.005:
+    from_ahead = amount_paid > 0.005 and text("payment_method") == PREPAY_METHOD
+    if from_ahead:
+        method = PREPAY_METHOD
+        if not name_key(text("customer_name")) and not phone_key(text("customer_phone")):
+            raise SaleRefused("To pay from a pre-payment, enter the customer's name (and phone) so the app finds what they paid ahead. Nothing was saved.", back)
+    elif amount_paid > 0.005:
         method, reference, problem = read_money_method()
         if problem:
             raise SaleRefused(problem, back)
@@ -1424,6 +1438,7 @@ def record_sale(offline=None):
     try:
         sold_at = offline["sold_at"] if offline else now().strftime("%Y-%m-%d %H:%M:%S")
         invoice_no, customer = next_invoice_no(db, biz), text("customer_name") or WALK_IN
+        customer_id = customer_for(db, biz, text("customer_name"), text("customer_phone"), sold_at)
         invoice_id = db.insert(
             """INSERT INTO invoices (business_id, invoice_no, kind, customer_name, customer_phone, payment_status, total, amount_paid, balance_due, created_by, created_at,
                                      customer_id, collect_on, deliver_on, offline_ref)
@@ -1431,13 +1446,22 @@ def record_sale(offline=None):
             (
                 biz, invoice_no, customer, text("customer_phone"),
                 status, total, amount_paid, round(total - amount_paid, 2), g.user["username"], sold_at,
-                customer_for(db, biz, text("customer_name"), text("customer_phone"), sold_at), collect_on, deliver_on, offline["ref"] if offline else None,
+                customer_id, collect_on, deliver_on, offline["ref"] if offline else None,
             ),
         )
-        record_money(
-            db, biz, "in", amount_paid, method, "sale", reference, customer, f"Invoice {invoice_no}" + (" (pre-order collected)" if preorders else ""),
-            "invoice", invoice_id, sold_at,
-        )
+        if from_ahead:
+            # Paid from what the customer paid ahead: no new money comes in, the pre-payment goes down by what this invoice took
+            if take_from_prepayment(db, biz, customer_id, customer, amount_paid, f"invoice {invoice_no}", sold_at) is None:
+                raise PrepayShort(customer)
+            db.execute(
+                "INSERT INTO payment_log (business_id, kind, ref_id, old_paid, new_paid, note, changed_by, changed_at) VALUES (?, 'sale', ?, 0, ?, ?, ?, ?)",
+                (biz, invoice_id, amount_paid, f"{PREPAY_USED} at the sale", g.user["username"], sold_at),
+            )
+        else:
+            record_money(
+                db, biz, "in", amount_paid, method, "sale", reference, customer, f"Invoice {invoice_no}" + (" (pre-order collected)" if preorders else ""),
+                "invoice", invoice_id, sold_at,
+            )
         short = []
         for p, qty, discount, line_total, price in lines:
             if offline:
@@ -1481,6 +1505,11 @@ def record_sale(offline=None):
             db.execute("INSERT INTO offline_uploads (business_id, upload_key, invoice_id, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
                        (biz, offline["key"], invoice_id, g.user["username"], now().strftime("%Y-%m-%d %H:%M:%S")))
         db.commit()
+    except PrepayShort as e:
+        db.rollback()
+        held = prepayments_held(db, biz, customer_id).get(customer_id, {}).get("held", 0.0) if customer_id else 0.0
+        raise SaleRefused(f"{e} has only {money(held)} paid ahead, less than the {money(amount_paid)} to be paid from it. "
+                          "Pay the rest another way, or check the customer's name and phone. Nothing was saved.", back)
     except PreorderGone as e:
         db.rollback()
         raise SaleRefused(f"{e}'s pre-order was just collected or cancelled elsewhere. Nothing was saved; please review the cart.", redirect(url_for("pos")))
@@ -3904,6 +3933,7 @@ def invoice(invoice_id):
         "invoice.html", inv=inv, lines=lines, payments=payment_history(db, "sale", invoice_id), twins=twins, asked=asked,
         stock_to=("inventory" if inv["kind"] == "FARM_USE" else "the POS"), methods=PAYMENT_METHODS, today=today_str(),
         paid_by=money_lines(db, biz, "invoice", invoice_id),
+        prepay_ahead=prepayments_held(db, biz, inv["customer_id"]).get(inv["customer_id"], {}).get("held", 0.0) if inv["customer_id"] else 0.0,
     )
 
 
@@ -4131,7 +4161,7 @@ def deleted_invoices():
 def invoice_payment(invoice_id):
     db, biz = get_db(), g.user["business_id"]
     inv = db.one(
-        "SELECT invoice_no, customer_name, total, amount_paid, payment_status FROM invoices WHERE id=? AND business_id=? AND kind='SALE'", (invoice_id, biz)
+        "SELECT invoice_no, customer_id, customer_name, total, amount_paid, payment_status FROM invoices WHERE id=? AND business_id=? AND kind='SALE'", (invoice_id, biz)
     )
     if inv is None:
         abort(404)
@@ -4148,6 +4178,25 @@ def invoice_payment(invoice_id):
     # More paid is money received, with how it came in; less paid is taken back out of the account it is said to come from
     change = round(new_paid - inv["amount_paid"], 2)
     method, reference = CORRECTION, ""
+    if change > 0.005 and text("payment_method") == PREPAY_METHOD:
+        # Paid from what the customer paid ahead: no new money comes in
+        left = take_from_prepayment(db, biz, inv["customer_id"], inv["customer_name"], change, f"invoice {inv['invoice_no']}",
+                                    now().strftime("%Y-%m-%d %H:%M:%S")) if inv["customer_id"] else None
+        if left is None:
+            db.rollback()
+            flash("This customer has not paid that much ahead. Nothing was changed.", "error")
+            return redirect(url_for("invoice", invoice_id=invoice_id))
+        db.execute(
+            """UPDATE payment_log SET note=? WHERE id=(SELECT MAX(id) FROM payment_log WHERE business_id=? AND kind='sale' AND ref_id=?)""",
+            ((PREPAY_USED + (f": {text('note')}" if text("note") else ""))[:200], biz, invoice_id),
+        )
+        db.execute(
+            "UPDATE invoices SET amount_paid=?, balance_due=?, payment_status=? WHERE id=? AND business_id=?",
+            (new_paid, round(inv["total"] - new_paid, 2), payment_status_for(inv["total"], new_paid), invoice_id, biz),
+        )
+        db.commit()
+        flash(f"Paid {money(change)} from the pre-payment. Still paid ahead: {money(left)}.", "ok")
+        return redirect(url_for("invoice", invoice_id=invoice_id))
     if abs(change) > 0.005:
         method, reference, problem = read_money_method() if change > 0 else read_correction_method()
         if problem:
@@ -6143,6 +6192,7 @@ def customer_payment(customer_id):
 PREPAY = "Pre-payment"
 PREPAY_IMPORTED = "Deposit paid ahead, no sale yet (imported)"
 PREPAY_USED = "Paid from pre-payment"
+PREPAY_METHOD = "Pre-payment"   # chosen as how a sale or invoice was paid: taken from what the customer paid ahead
 PREPAY_WHERE = "source='customer' AND direction='in' AND (description=? OR description LIKE ?)"
 PREPAY_ARGS = (PREPAY_IMPORTED, PREPAY + "%")
 
@@ -6189,6 +6239,19 @@ def spread_over_invoices(db, biz, customer_id, amount, note, stamp):
     return round(paid - remaining, 2), settled
 
 
+def take_from_prepayment(db, biz, customer_id, customer_name, amount, what, stamp):
+    """Pays amount of an invoice from what the customer paid ahead. The money is already in Accounts, so the pair of entries leaves its
+    total unchanged: the pre-payment goes down and the payment on the customer's account goes up. Returns what is still held, or
+    None (nothing written) when the customer has not paid that much ahead."""
+    held = prepayments_held(db, biz, customer_id).get(customer_id, {}).get("held", 0.0) if customer_id else 0.0
+    if amount > held + 0.005:
+        return None
+    record_money(db, biz, "in", -amount, NOT_RECORDED, "customer_payment", "", customer_name, f"{PREPAY} used on {what}", "customer", customer_id, stamp)
+    record_money(db, biz, "in", amount, NOT_RECORDED, "customer_payment", "", customer_name, f"Payment on account from money paid ahead, for {what}",
+                 "customer", customer_id, stamp)
+    return round(held - amount, 2)
+
+
 def customer_owes(db, biz, customer_id):
     return round(db.one(
         "SELECT COALESCE(SUM(balance_due), 0) AS owed FROM invoices WHERE customer_id=? AND business_id=? AND kind='SALE' AND balance_due > 0 AND payment_status<>'Cancelled'",
@@ -6227,19 +6290,31 @@ def prepayment_add():
         customer_id = int(request.form.get("customer_id") or 0)
     except ValueError:
         customer_id = 0
-    customer = db.one("SELECT id, name FROM customers WHERE id=? AND business_id=?", (customer_id, biz))
+    if not customer_id:
+        # Typed on the Pre-payments page: every pre-payment carries the customer's name, so it can be found and used later
+        if not name_key(text("customer_name")):
+            flash("Enter the name of the customer who paid ahead. Nothing was saved.", "error")
+            return redirect(url_for("prepayments"))
+        customer_id = customer_for(db, biz, text("customer_name"), text("customer_phone"), now().strftime("%Y-%m-%d %H:%M:%S"))
+    customer = db.one("SELECT id, name, name_key FROM customers WHERE id=? AND business_id=?", (customer_id, biz))
     if customer is None:
-        flash("Pick the customer who paid ahead. A new customer can be added from Customer Statements or a sale first.", "error")
+        flash("Enter the name of the customer who paid ahead. Nothing was saved.", "error")
         return redirect(url_for("prepayments"))
+    if not customer["name_key"]:
+        db.rollback()
+        flash("This customer account has no name yet. Add their name in the customer's details first, so the pre-payment carries it. Nothing was saved.", "error")
+        return prepay_back(customer_id)
     try:
         amount = round(number("amount"), 2)
     except ValueError:
         amount = 0.0
     if amount <= 0:
+        db.rollback()
         flash("Enter the amount paid ahead, above zero.", "error")
         return prepay_back(customer_id)
     method, reference, problem = read_money_method()
     if problem:
+        db.rollback()
         flash(problem, "error")
         return prepay_back(customer_id)
     note = text("note")[:120]

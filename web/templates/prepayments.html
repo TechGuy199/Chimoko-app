@@ -13,10 +13,11 @@
     <h2>Record a Pre-payment</h2>
     <form method="post" action="{{ url_for('prepayment_add') }}" class="toolbar">
         {{ csrf_field() }}
-        <select name="customer_id" aria-label="Customer" required>
-            <option value="">Customer who paid</option>
-            {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}
-        </select>
+        <input name="customer_name" list="prepay-customers" placeholder="Customer's name" aria-label="Customer's name" autocomplete="off" required>
+        <datalist id="prepay-customers">
+            {% for c in customers %}<option value="{{ c.name }}">{{ c.phone or '' }}</option>{% endfor %}
+        </datalist>
+        <input name="customer_phone" placeholder="Phone (optional)" aria-label="Phone" autocomplete="off">
         <input name="amount" type="number" min="0.01" step="0.01" placeholder="Amount paid ahead" aria-label="Amount paid ahead" required>
         <select name="payment_method" aria-label="How it was paid" data-method-select required>
             <option value="">How it was paid</option>
@@ -26,7 +27,7 @@
         <input name="note" maxlength="120" placeholder="What it is for (optional)" aria-label="Note">
         <button class="btn success">Record Pre-payment</button>
     </form>
-    <p class="muted hint">A customer who is not listed yet can be added with a sale, or from <a href="{{ url_for('customers') }}">Customer Statements</a>.</p>
+    <p class="muted hint">Every pre-payment needs the customer's name. A name the app doesn't know yet opens a new customer account.</p>
 </section>
 
 <section class="card block">

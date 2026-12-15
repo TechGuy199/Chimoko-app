@@ -116,7 +116,7 @@
             <p id="cart-empty" class="muted center">The cart is empty.</p>
             <label>Customer name <input name="customer_name" id="customer-name" list="known-customers" placeholder="Walk-in Customer" autocomplete="off"></label>
             <datalist id="known-customers">
-                {% for kc in known_customers %}<option value="{{ kc.name }}" data-phone="{{ kc.phone }}">{{ kc.phone }}</option>{% endfor %}
+                {% for kc in known_customers %}<option value="{{ kc.name }}" data-phone="{{ kc.phone }}" data-ahead="{{ '%.2f'|format(kc.ahead) }}">{{ kc.phone }}{% if kc.ahead %} · {{ kc.ahead|money }} paid ahead{% endif %}</option>{% endfor %}
             </datalist>
             <label>Phone number <input name="customer_phone" id="customer-phone"></label>
             <p class="muted hint">A name or phone number opens a customer account, so the sale appears on their statement.</p>
@@ -132,8 +132,10 @@
                     <select name="payment_method" id="pay-method" data-method-select required>
                         <option value="">Choose: cash, bank, Airtel Money or MTN Money</option>
                         {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ label }}">{{ method }}</option>{% endfor %}
+                        <option value="Pre-payment" data-reference-label="Note">Pre-payment (money the customer paid ahead)</option>
                     </select>
                 </label>
+                <p class="muted hint" id="ahead-hint" hidden></p>
                 <label><span data-reference-text>Reference number</span> (optional) <input name="payment_reference" id="pay-reference" maxlength="60" data-reference autocomplete="off"></label>
             </div>
             <fieldset class="collection">

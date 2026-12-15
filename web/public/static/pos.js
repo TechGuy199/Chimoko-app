@@ -243,6 +243,26 @@
     status.addEventListener("change", updatePayment);
     updatePayment();
 
+    // Paying from a pre-payment: show how much the customer has paid ahead, from the known customers list
+    const aheadHint = document.getElementById("ahead-hint");
+    function updateAhead() {
+        if (!aheadHint) return;
+        if (method.value !== "Pre-payment" || method.disabled) { aheadHint.hidden = true; return; }
+        const typed = customerName.value.trim().toLowerCase();
+        const found = Array.from(document.querySelectorAll("#known-customers option")).filter(function (option) {
+            return option.value.toLowerCase() === typed;
+        });
+        const ahead = found.length ? Math.max.apply(null, found.map(function (o) { return parseFloat(o.dataset.ahead || "0"); })) : 0;
+        aheadHint.textContent = !typed ? "Enter the customer's name to pay from what they paid ahead."
+            : ahead > 0 ? customerName.value.trim() + " has " + money(ahead) + " paid ahead."
+            : "No money paid ahead found for " + customerName.value.trim() + ".";
+        aheadHint.hidden = false;
+    }
+    method.addEventListener("change", updateAhead);
+    status.addEventListener("change", updateAhead);
+    customerName.addEventListener("change", updateAhead);
+    customerName.addEventListener("input", updateAhead);
+
     // Taken now, collected on another day, or delivered: the day is asked for (and sent) only for the choice that needs it
     const collectRow = document.getElementById("collect-day-row");
     const collectHint = document.getElementById("collect-day-hint");
