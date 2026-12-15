@@ -59,6 +59,48 @@
 </section>
 {% endif %}
 
+<section class="card no-print lump-sum" id="prepayment">
+    <h2>Pre-payment</h2>
+    {% if summary.ahead > 0.005 %}
+    <p><strong>{{ summary.ahead|money }}</strong> paid ahead, held for {{ customer.name }}.{% if summary.owed > 0 %} They owe {{ summary.owed|money }}.{% endif %}</p>
+    {% if summary.owed > 0 %}
+    <form method="post" action="{{ url_for('prepayment_use', customer_id=customer.id) }}" class="toolbar">
+        {{ csrf_field() }}<input type="hidden" name="back" value="customer">
+        <button class="btn primary">Use {{ [summary.ahead, summary.owed]|min|money }} on unpaid invoices</button>
+    </form>
+    {% endif %}
+    {% else %}
+    <p class="muted">Money paid before a sale is held here and used on their invoices later.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('prepayment_add') }}" class="toolbar">
+        {{ csrf_field() }}<input type="hidden" name="back" value="customer"><input type="hidden" name="customer_id" value="{{ customer.id }}">
+        <input name="amount" type="number" min="0.01" step="0.01" placeholder="Amount paid ahead" aria-label="Amount paid ahead" required>
+        <select name="payment_method" aria-label="How it was paid" data-method-select required>
+            <option value="">How it was paid</option>
+            {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ label }}">{{ method }}</option>{% endfor %}
+        </select>
+        <input name="payment_reference" maxlength="60" placeholder="Reference (optional)" aria-label="Reference" data-reference autocomplete="off">
+        <input name="note" maxlength="120" placeholder="What it is for (optional)" aria-label="Note">
+        <button class="btn success">Record Pre-payment</button>
+    </form>
+    {% if summary.ahead > 0.005 %}
+    <details class="spaced">
+        <summary>Give money paid ahead back</summary>
+        <form method="post" action="{{ url_for('prepayment_give_back', customer_id=customer.id) }}" class="toolbar">
+            {{ csrf_field() }}<input type="hidden" name="back" value="customer">
+            <input name="amount" type="number" min="0.01" max="{{ '%.2f'|format(summary.ahead) }}" step="0.01" placeholder="Amount given back" aria-label="Amount given back" required>
+            <select name="payment_method" aria-label="How it was given back" data-method-select required>
+                <option value="">How it was given back</option>
+                {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ label }}">{{ method }}</option>{% endfor %}
+            </select>
+            <input name="payment_reference" maxlength="60" placeholder="Reference (optional)" aria-label="Reference" data-reference autocomplete="off">
+            <input name="note" maxlength="120" placeholder="Note (optional)" aria-label="Note">
+            <button class="btn danger">Give Back</button>
+        </form>
+    </details>
+    {% endif %}
+</section>
+
 {% set deliverable = invoices|rejectattr('payment_status', 'equalto', 'Cancelled')|list %}
 {% if deliverable %}
 <section class="card no-print delivery-pick" id="delivery">
@@ -103,6 +145,7 @@
         <div class="stat"><span>Total bought</span><strong>{{ summary.total|money }}</strong></div>
         <div class="stat"><span>Total paid</span><strong>{{ summary.paid|money }}</strong></div>
         <div class="stat"><span>Balance owed</span><strong class="{{ 'warn' if summary.owed > 0 else 'ok' }}">{{ summary.owed|money }}</strong></div>
+        {% if summary.ahead > 0.005 %}<div class="stat"><span>Paid ahead</span><strong class="ok">{{ summary.ahead|money }}</strong></div>{% endif %}
     </div>
 
     <h2 class="spaced">Statement of Account</h2>
@@ -124,6 +167,7 @@
             {% endfor %}
             {% if entries %}
                 <tr class="total-row"><td colspan="3">Totals</td><td class="num">{{ summary.total|money }}</td><td class="num">{{ summary.paid|money }}</td><td class="num">{{ summary.owed|money }}</td></tr>
+                {% if summary.ahead > 0.005 %}<tr><td colspan="5">Paid ahead, held for them (a balance below zero is money held for them)</td><td class="num">{{ summary.ahead|money }}</td></tr>{% endif %}
             {% endif %}
             </tbody>
         </table>

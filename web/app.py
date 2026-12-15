@@ -5759,11 +5759,25 @@ def statement_data(db, customer_id):
             amount = round(change["new_paid"] - change["old_paid"], 2)
             if amount:
                 detail = inv["invoice_no"] + (f" — {change['note']}" if change["note"] else "") + f" (recorded by {change['changed_by']})"
+                from_ahead = (change["note"] or "").startswith(PREPAY_USED)
                 entries.append({
-                    "at": change["changed_at"], "order": 2, "what": "Payment received" if amount > 0 else "Payment correction",
-                    "detail": detail, "charge": 0.0, "paid": amount, "invoice_id": inv["id"],
+                    "at": change["changed_at"], "order": 2,
+                    "what": f"{money(amount)} paid from pre-payment" if from_ahead else "Payment received" if amount > 0 else "Payment correction",
+                    "detail": detail, "charge": 0.0, "paid": 0.0 if from_ahead else amount, "invoice_id": inv["id"],
                 })
-    entries.sort(key=lambda e: (e["at"], e["invoice_id"], e["order"]))
+    # Money paid ahead shows as paid when it comes in (and back out if given back); using it on an invoice moves nothing more
+    for r in db.all(
+        f"SELECT amount, description, occurred_at, recorded_by FROM cashbook WHERE business_id=? AND source_id=? AND {PREPAY_WHERE} ORDER BY occurred_at, id",
+        (biz, customer_id) + PREPAY_ARGS,
+    ):
+        if r["description"].startswith(f"{PREPAY} used"):
+            continue
+        given_back = r["amount"] < 0
+        entries.append({
+            "at": r["occurred_at"], "order": 3, "what": "Pre-payment given back" if given_back else "Pre-payment received",
+            "detail": r["description"], "charge": 0.0, "paid": r["amount"], "invoice_id": 0,
+        })
+    entries.sort(key=lambda e: (e["at"], e["invoice_id"] or 0, e["order"]))
     balance = 0.0
     for entry in entries:
         balance = round(balance + entry["charge"] - entry["paid"], 2)
@@ -5773,6 +5787,7 @@ def statement_data(db, customer_id):
     summary = {
         "invoices": len(active), "total": sum(inv["total"] for inv in active),
         "paid": sum(inv["amount_paid"] for inv in active), "owed": sum(inv["balance_due"] for inv in active),
+        "ahead": prepayments_held(db, biz, customer_id).get(customer_id, {}).get("held", 0.0),
     }
     return {
         "invoices": invoices, "entries": entries, "summary": summary,
@@ -6018,6 +6033,8 @@ def statement_pdf(customer, data):
         ledger.append([e["at"], cell(e["what"]), cell(e["detail"]), amount(e["charge"], True), amount(e["paid"], True), money(e["balance"])])
     if data["entries"]:
         ledger.append(["Totals", "", "", money(summary["total"]), money(summary["paid"]), money(summary["owed"])])
+        if summary.get("ahead", 0) > 0.005:
+            ledger.append(["Paid ahead", cell("Held for them"), "", "", "", money(summary["ahead"])])
         story.append(table(ledger, (30, 34, 50, 22, 22, 22), 3, bold_last=True))
     else:
         story.append(Paragraph("No purchases yet.", small))
@@ -6116,6 +6133,190 @@ def customer_payment(customer_id):
     flash(f"Recorded {money(amount)} across {settled} invoice(s), oldest first. Balance now owed: {money(owed - min(amount, owed))}.", "ok")
     return back
 
+
+# --- PRE-PAYMENTS ---
+# Money a customer pays before there is a sale to pay for. It is money in (customer payments, against the customer's account), held for
+# them until it is used on their invoices or given back. What is held is worked out from Accounts itself, so nothing else is kept:
+# every pre-payment entry is a customer-account entry whose description starts "Pre-payment" (or the 2026 books' imported deposits).
+# Using some on invoices is a pair of entries that leaves the money in Accounts unchanged: the pre-payment goes down and an ordinary
+# payment on the account goes up by the same amount, spread over the invoices like any other payment on account.
+PREPAY = "Pre-payment"
+PREPAY_IMPORTED = "Deposit paid ahead, no sale yet (imported)"
+PREPAY_USED = "Paid from pre-payment"
+PREPAY_WHERE = "source='customer' AND direction='in' AND (description=? OR description LIKE ?)"
+PREPAY_ARGS = (PREPAY_IMPORTED, PREPAY + "%")
+
+
+def prepayments_held(db, biz, customer_id=None):
+    """{customer_id: {"held", "paid_in", "last"}} for every customer with pre-payment entries (one customer, if given)."""
+    extra, args = ("", ()) if customer_id is None else (" AND source_id=?", (customer_id,))
+    found = {}
+    for r in db.all(
+        f"""SELECT source_id, COALESCE(SUM(amount), 0) AS held, COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS paid_in,
+                   MAX(occurred_at) AS last
+            FROM cashbook WHERE business_id=? AND {PREPAY_WHERE}{extra} GROUP BY source_id""",
+        (biz,) + PREPAY_ARGS + args,
+    ):
+        found[r["source_id"]] = {"held": round(r["held"], 2), "paid_in": round(r["paid_in"], 2), "last": r["last"] or ""}
+    return found
+
+
+def spread_over_invoices(db, biz, customer_id, amount, note, stamp):
+    """Pays amount onto the customer's unpaid invoices, oldest first, logging each change. Returns (paid, invoices settled).
+    The caller records the money and commits."""
+    unpaid = db.all(
+        """SELECT id, total, amount_paid, balance_due FROM invoices
+           WHERE customer_id=? AND business_id=? AND kind='SALE' AND balance_due > 0 AND payment_status<>'Cancelled' ORDER BY created_at, id""",
+        (customer_id, biz),
+    )
+    remaining, settled = round(min(amount, sum(inv["balance_due"] for inv in unpaid)), 2), 0
+    paid = remaining
+    for inv in unpaid:
+        if remaining <= 0.005:
+            break
+        part = min(remaining, inv["balance_due"])
+        new_paid = min(inv["total"], round(inv["amount_paid"] + part, 2))
+        db.execute(
+            "INSERT INTO payment_log (business_id, kind, ref_id, old_paid, new_paid, note, changed_by, changed_at) VALUES (?, 'sale', ?, ?, ?, ?, ?, ?)",
+            (biz, inv["id"], inv["amount_paid"], new_paid, note, g.user["username"], stamp),
+        )
+        db.execute(
+            "UPDATE invoices SET amount_paid=?, balance_due=?, payment_status=? WHERE id=? AND business_id=?",
+            (new_paid, round(inv["total"] - new_paid, 2), payment_status_for(inv["total"], new_paid), inv["id"], biz),
+        )
+        remaining = round(remaining - part, 2)
+        settled += 1
+    return round(paid - remaining, 2), settled
+
+
+def customer_owes(db, biz, customer_id):
+    return round(db.one(
+        "SELECT COALESCE(SUM(balance_due), 0) AS owed FROM invoices WHERE customer_id=? AND business_id=? AND kind='SALE' AND balance_due > 0 AND payment_status<>'Cancelled'",
+        (customer_id, biz),
+    )["owed"], 2)
+
+
+@app.get("/prepayments")
+@need("admin")
+def prepayments():
+    db, biz = get_db(), g.user["business_id"]
+    names = customer_names(db, biz)
+    rows = []
+    for customer_id, p in prepayments_held(db, biz).items():
+        if abs(p["held"]) < 0.005:
+            continue
+        rows.append({
+            "id": customer_id, "name": names.get(customer_id, f"Customer account {customer_id} (no longer there)"), "exists": customer_id in names,
+            "held": p["held"], "paid_in": p["paid_in"], "last": p["last"][:10], "owes": customer_owes(db, biz, customer_id) if customer_id in names else 0.0,
+        })
+    rows.sort(key=lambda r: (-r["held"], r["name"].lower()))
+    customers = sorted(db.all("SELECT id, name, phone FROM customers WHERE business_id=?", (biz,)), key=lambda c: (c["name"] or "").lower())
+    return render_template("prepayments.html", rows=rows, total=round(sum(r["held"] for r in rows), 2), customers=customers, methods=PAYMENT_METHODS, today=today_str())
+
+
+def prepay_back(customer_id):
+    return redirect(url_for("customer_statement", customer_id=customer_id) if request.form.get("back") == "customer" else url_for("prepayments"))
+
+
+@app.post("/prepayments/add")
+@need("admin")
+def prepayment_add():
+    """Money a customer pays before buying: held for them on their account until it is used on their invoices."""
+    db, biz = get_db(), g.user["business_id"]
+    try:
+        customer_id = int(request.form.get("customer_id") or 0)
+    except ValueError:
+        customer_id = 0
+    customer = db.one("SELECT id, name FROM customers WHERE id=? AND business_id=?", (customer_id, biz))
+    if customer is None:
+        flash("Pick the customer who paid ahead. A new customer can be added from Customer Statements or a sale first.", "error")
+        return redirect(url_for("prepayments"))
+    try:
+        amount = round(number("amount"), 2)
+    except ValueError:
+        amount = 0.0
+    if amount <= 0:
+        flash("Enter the amount paid ahead, above zero.", "error")
+        return prepay_back(customer_id)
+    method, reference, problem = read_money_method()
+    if problem:
+        flash(problem, "error")
+        return prepay_back(customer_id)
+    note = text("note")[:120]
+    try:
+        record_money(db, biz, "in", amount, method, "customer_payment", reference, customer["name"],
+                     f"{PREPAY}, no sale yet" + (f": {note}" if note else ""), "customer", customer_id)
+        db.commit()
+    except DB_ERRORS:
+        db.rollback()
+        flash("The pre-payment could not be saved. Please try again.", "error")
+        return prepay_back(customer_id)
+    held = prepayments_held(db, biz, customer_id).get(customer_id, {}).get("held", 0.0)
+    flash(f"Recorded {money(amount)} paid ahead by {customer['name']}. They now have {money(held)} paid ahead.", "ok")
+    return prepay_back(customer_id)
+
+
+@app.post("/prepayments/<int:customer_id>/use")
+@need("admin")
+def prepayment_use(customer_id):
+    """Puts what a customer paid ahead onto their unpaid invoices, oldest first. The money is already in Accounts, so Accounts' total
+    does not change: the pre-payment goes down and the payment on their account goes up by the same amount."""
+    db, biz = get_db(), g.user["business_id"]
+    customer = get_customer(db, customer_id)
+    held = prepayments_held(db, biz, customer_id).get(customer_id, {}).get("held", 0.0)
+    owed = customer_owes(db, biz, customer_id)
+    if held <= 0.005:
+        flash(f"{customer['name']} has nothing paid ahead.", "error")
+        return prepay_back(customer_id)
+    if owed <= 0.005:
+        flash(f"{customer['name']} owes nothing, so the {money(held)} paid ahead stays held for their next sale.", "error")
+        return prepay_back(customer_id)
+    stamp = now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        used, settled = spread_over_invoices(db, biz, customer_id, min(held, owed), PREPAY_USED, stamp)
+        record_money(db, biz, "in", -used, NOT_RECORDED, "customer_payment", "", customer["name"],
+                     f"{PREPAY} used on {settled} invoice(s)", "customer", customer_id, stamp)
+        record_money(db, biz, "in", used, NOT_RECORDED, "customer_payment", "", customer["name"],
+                     f"Payment on account from money paid ahead, spread over {settled} invoice(s)", "customer", customer_id, stamp)
+        db.commit()
+    except DB_ERRORS:
+        db.rollback()
+        flash("The pre-payment could not be used. Please try again.", "error")
+        return prepay_back(customer_id)
+    flash(f"Used {money(used)} of {customer['name']}'s pre-payment on {settled} invoice(s). Still paid ahead: {money(held - used)}. "
+          f"Still owed: {money(owed - used)}.", "ok")
+    return prepay_back(customer_id)
+
+
+@app.post("/prepayments/<int:customer_id>/give-back")
+@need("admin")
+def prepayment_give_back(customer_id):
+    """Money paid ahead that goes back to the customer: it comes off the pre-payment and out of the money in."""
+    db, biz = get_db(), g.user["business_id"]
+    customer = get_customer(db, customer_id)
+    held = prepayments_held(db, biz, customer_id).get(customer_id, {}).get("held", 0.0)
+    try:
+        amount = round(number("amount"), 2)
+    except ValueError:
+        amount = 0.0
+    if amount <= 0 or amount > held + 0.005:
+        flash(f"Enter an amount above zero and no more than the {money(held)} {customer['name']} has paid ahead.", "error")
+        return prepay_back(customer_id)
+    method, reference, problem = read_money_method()
+    if problem:
+        flash(problem, "error")
+        return prepay_back(customer_id)
+    note = text("note")[:120]
+    try:
+        record_money(db, biz, "in", -amount, method, "customer_payment", reference, customer["name"],
+                     f"{PREPAY} given back" + (f": {note}" if note else ""), "customer", customer_id)
+        db.commit()
+    except DB_ERRORS:
+        db.rollback()
+        flash("That could not be saved. Please try again.", "error")
+        return prepay_back(customer_id)
+    flash(f"Gave back {money(amount)} to {customer['name']}. Still paid ahead: {money(held - amount)}.", "ok")
+    return prepay_back(customer_id)
 
 @app.post("/customers/<int:customer_id>/update")
 @need("admin")
@@ -11117,15 +11318,18 @@ def records_check(db, biz, customers=None, suppliers=None):
             by_customer[inv["customer_id"]] = by_customer.get(inv["customer_id"], 0.0) + gap
         elif abs(gap) > 0.005:
             parties.append({"name": f"Invoice {inv['invoice_no']} ({inv['customer_name'] or WALK_IN})", "diff": gap, "link": url_for("invoice", invoice_id=inv["id"])})
+    # Money a customer paid ahead (a pre-payment) is in Accounts with no invoice to match yet: it is held for them, not a gap
+    ahead_by = {cid: p["held"] for cid, p in prepayments_held(db, biz).items()}
     for customer_id in set(by_customer) | set(on_account):
-        gap = by_customer.get(customer_id, 0.0) - on_account.get(customer_id, 0.0)
+        gap = by_customer.get(customer_id, 0.0) - on_account.get(customer_id, 0.0) + ahead_by.get(customer_id, 0.0)
         exists = customer_id in names
         parties.append({
             "name": names.get(customer_id, f"Customer account {customer_id} (no longer there)"), "diff": gap,
             "link": url_for("customer_statement", customer_id=customer_id) if exists else None,
         })
     in_book = sum(on_invoice.values()) + sum(on_account.values())
-    check("Payments from customers", paid, in_book, parties)
+    ahead = round(sum(ahead_by.values()), 2)
+    check("Payments from customers and pre-payments" if abs(ahead) > 0.005 else "Payments from customers", paid + ahead, in_book, parties)
 
     # Suppliers: a purchase's payment is in Accounts as a payment to the supplier (spread over their purchases) or, with no
     # supplier account (or paid before supplier payments were kept), against the purchase itself
