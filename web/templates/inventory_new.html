@@ -129,7 +129,7 @@
             {% for s in known_suppliers %}<option value="{{ s.name }}" data-phone="{{ s.phone }}">{{ s.phone }}</option>{% endfor %}
         </datalist>
         <label>Supplier phone number (optional) <input name="supplier_phone" id="purchase-supplier-phone" maxlength="40"></label>
-        <label>Supplier invoice number <input name="invoice_no"></label>
+        <label>Supplier invoice number (as on the paper invoice) <input name="invoice_no" maxlength="40"></label>
         <label>Purchase date <input name="purchase_date" type="date" value="{{ today }}"></label>
         <label data-inventory-only>Batch number <input name="batch_no"></label>
         <label data-inventory-only>Date planted <input name="date_planted" type="date"></label>

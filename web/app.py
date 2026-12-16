@@ -4238,6 +4238,14 @@ def procurement_order():
     return order if order in dict(PROCUREMENT_ORDERS) else "oldest"
 
 
+def purchase_order(direction="ASC"):
+    """How purchases are listed, the same way as the paper book: by date, then on the same date by the supplier's invoice number
+    (0041 before 0042, 9 before 10), then the ones with no number in the order they were entered."""
+    d = "DESC" if direction == "DESC" else "ASC"
+    return (f"COALESCE(purchase_date, '') {d}, CASE WHEN COALESCE(invoice_no, '') = '' THEN 1 ELSE 0 END {d}, "
+            f"LENGTH(COALESCE(invoice_no, '')) {d}, COALESCE(invoice_no, '') {d}, id {d}")
+
+
 def procurement_rows(db, biz, category, kind="", order="oldest"):
     sql = f"SELECT {PROCUREMENT_COLUMNS} FROM procurements WHERE business_id=?"
     params = [biz]
@@ -4249,7 +4257,7 @@ def procurement_rows(db, biz, category, kind="", order="oldest"):
     elif kind == "expense":
         sql += " AND COALESCE(in_inventory, 1) = 0"
     direction = "DESC" if order == "newest" else "ASC"
-    sql += f" ORDER BY COALESCE(purchase_date, '') {direction}, id {direction}"
+    sql += f" ORDER BY {purchase_order(direction)}"
     return [with_payment_state(row) for row in db.all(sql, params)]
 
 
@@ -4269,6 +4277,19 @@ def procurement(purchase_id):
         "purchase.html", p=p, payments=payment_history(db, "purchase", purchase_id), methods=PAYMENT_METHODS, ref_required=bool(p["supplier_id"]),
         supplier=db.one("SELECT id, name FROM suppliers WHERE id=? AND business_id=?", (p["supplier_id"], g.user["business_id"])) if p["supplier_id"] else None,
     )
+
+
+@app.post("/procurements/<int:purchase_id>/invoice-no")
+@need("admin")
+def procurement_invoice_no(purchase_id):
+    """Sets the supplier's invoice number on a purchase, as written on the paper copy, so purchases on the same date sort as in the book."""
+    db, biz = get_db(), g.user["business_id"]
+    p = get_procurement(db, purchase_id)
+    number_given = " ".join(text("invoice_no").split())[:40]
+    db.execute("UPDATE procurements SET invoice_no=? WHERE id=? AND business_id=?", (number_given, purchase_id, biz))
+    db.commit()
+    flash(f"Invoice number set to {number_given}." if number_given else "Invoice number cleared.", "ok")
+    return redirect(url_for("procurement", purchase_id=purchase_id))
 
 
 @app.post("/procurements/<int:purchase_id>/payment")
@@ -6932,7 +6953,7 @@ def supplier_statement_data(db, supplier_id, start="", end=""):
     purchases = db.all(
         """SELECT id, purchase_date, invoice_no, item_code, name, quantity, unit_cost, total_cost, COALESCE(amount_paid, total_cost) AS amount_paid,
                   COALESCE(in_inventory, 1) AS in_inventory, category, department
-           FROM procurements WHERE supplier_id=? AND business_id=? ORDER BY purchase_date, id""",
+           FROM procurements WHERE supplier_id=? AND business_id=? ORDER BY """ + purchase_order(),
         (supplier_id, biz),
     )
     payments = db.all(
@@ -7152,7 +7173,7 @@ def supplier_payment(supplier_id):
     unpaid = [
         u for u in db.all(
             """SELECT id, total_cost, COALESCE(amount_paid, total_cost) AS paid FROM procurements
-               WHERE supplier_id=? AND business_id=? ORDER BY purchase_date, id""",
+               WHERE supplier_id=? AND business_id=? ORDER BY """ + purchase_order(),
             (supplier_id, biz),
         ) if u["total_cost"] - u["paid"] > 0.005
     ]
@@ -7192,7 +7213,7 @@ def supplier_payment(supplier_id):
 def spread_over_unpaid(db, biz, supplier_id, amount):
     """How an amount paid to a supplier is shared over their unpaid purchases, oldest first: [(purchase id, part)]."""
     unpaid = db.all(
-        "SELECT id, total_cost, COALESCE(amount_paid, total_cost) AS paid FROM procurements WHERE supplier_id=? AND business_id=? ORDER BY purchase_date, id",
+        "SELECT id, total_cost, COALESCE(amount_paid, total_cost) AS paid FROM procurements WHERE supplier_id=? AND business_id=? ORDER BY " + purchase_order(),
         (supplier_id, biz),
     )
     allocations, remaining = [], round(amount, 2)
@@ -7638,14 +7659,14 @@ def gather_report(db, biz, start, end, dept=None):
                          i.id AS invoice_id, i.invoice_no, i.kind, i.customer_name, i.created_at, i.total, i.amount_paid
                   FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
                   WHERE ii.business_id=? AND i.payment_status <> 'Cancelled' AND i.created_at >= ? AND i.created_at < ?"""
-    buy_sql = """SELECT id, department, item_code, name, supplier_name, purchase_date, quantity, total_cost, amount_paid
+    buy_sql = """SELECT id, department, item_code, name, supplier_name, purchase_date, invoice_no, quantity, total_cost, amount_paid
                  FROM procurements WHERE business_id=? AND purchase_date >= ? AND purchase_date < ?"""
     params = [biz, low, high]
     if dept is not None:
         sale_sql += " AND ii.department=?"
         buy_sql += " AND department=?"
         params.append(dept)
-    return db.all(sale_sql + " ORDER BY i.created_at, ii.id", params), db.all(buy_sql + " ORDER BY purchase_date, id", params)
+    return db.all(sale_sql + " ORDER BY i.created_at, ii.id", params), db.all(buy_sql + " ORDER BY " + purchase_order(), params)
 
 
 def blank_totals():
@@ -12466,7 +12487,7 @@ def purchase_book(db, biz):
     purchases = db.all(
         """SELECT purchase_date, supplier_name, invoice_no, item_code, name, category, department, COALESCE(in_inventory, 1) AS in_inventory, quantity,
                   unit_cost, total_cost, COALESCE(amount_paid, total_cost) AS paid, expiry_date
-           FROM procurements WHERE business_id=? ORDER BY purchase_date, id""",
+           FROM procurements WHERE business_id=? ORDER BY """ + purchase_order(),
         (biz,),
     )
     payments = db.all(
