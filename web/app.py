@@ -8057,6 +8057,8 @@ PURCHASE_COLUMNS = {
     "payment_status": ("payment status", "status"),
     "amount_paid": ("amount paid", "paid"),
     "seeds_per_pack": ("seeds per pack", "seeds in pack", "seeds in a pack", "pack size", "seeds/pack"),
+    "pack_size": ("items per pack", "items in pack", "items in a pack", "pieces per pack", "one pack holds", "pack holds", "pack contents"),
+    "pack_measure": ("pack counted in", "counted in", "pack measure", "contents measure", "measure"),
     "unit": ("unit", "uom", "unit of measure", "packaging", "packaging unit"),
     "in_inventory": ("in inventory", "inventory", "inventory item", "add to inventory", "also inventory"),
     "supplier_phone": ("supplier phone", "supplier contact", "supplier phone number"),
@@ -8081,8 +8083,8 @@ SALES_COLUMNS = {
 }
 IMPORT_TEMPLATES = {
     "purchases": (
-        ["Item Code", "Name", "Category", "Department", "Quantity", "Unit Cost", "Selling Price", "Supplier", "Invoice No", "Purchase Date", "Batch No", "Date Planted", "Expiry Date", "Payment Status", "Amount Paid", "Seeds Per Pack", "Unit", "In Inventory", "Supplier Phone", "Payment Method", "Payment Reference"],
-        ["SEED-001", "Tomato Seed Pack", "Seeds", "Greenhouse", 50, 450, 600, "Agro Supplies Ltd", "SUP-1001", "2026-10-01", "B-22", "", "2027-10-01", "Paid", "", 1000, "pack", "Yes", "0977123456", "Bank transfer", "TRX-5521"],
+        ["Item Code", "Name", "Category", "Department", "Quantity", "Unit Cost", "Selling Price", "Supplier", "Invoice No", "Purchase Date", "Batch No", "Date Planted", "Expiry Date", "Payment Status", "Amount Paid", "Seeds Per Pack", "Items Per Pack", "Pack Counted In", "Unit", "In Inventory", "Supplier Phone", "Payment Method", "Payment Reference"],
+        ["SEED-001", "Tomato Seed Pack", "Seeds", "Greenhouse", 50, 450, 600, "Agro Supplies Ltd", "SUP-1001", "2026-10-01", "B-22", "", "2027-10-01", "Paid", "", 1000, "", "", "pack", "Yes", "0977123456", "Bank transfer", "TRX-5521"],
     ),
     "sales": (
         ["Invoice No", "Date", "Customer", "Phone", "Item Code", "Item Name", "Quantity", "Unit Price", "Payment Status", "Amount Paid", "Payment Method", "Payment Reference"],
@@ -8313,7 +8315,7 @@ def import_purchases():
 
     known_names = {r["item_code"]: r["name"] for r in db.all("SELECT item_code, name FROM products WHERE business_id=?", (biz,))}
     # Items already in stock, plus new ones as the file introduces them, so a seed item's pack size is held to one value
-    stocked = {r["item_code"]: r for r in db.all("SELECT item_code, category, department, seeds_per_pack FROM products WHERE business_id=?", (biz,))}
+    stocked = {r["item_code"]: r for r in db.all("SELECT item_code, category, department, seeds_per_pack, pack_size, pack_measure FROM products WHERE business_id=?", (biz,))}
     departments = set(department_names(db, biz))
     known_categories = {norm(r["name"]): r["name"] for r in category_rows(db, biz)}
     known_units = {**{norm(u): u for u in DEFAULT_UNITS}, **used_units(db, biz)}
@@ -8396,6 +8398,13 @@ def import_purchases():
         seeds_per_pack, pack_problem = (seeds_per_pack_for(already, category, rec["seeds_per_pack"]) if inventory else (None, None))
         if pack_problem:
             problems.append(pack_problem)
+        # Anything that is not seed can say how many items, or how much, one pack holds; a number alone is counted in pieces
+        pack_size, pack_measure = None, None
+        if inventory and not pack_problem:
+            typed_measure = rec["pack_measure"] or ("pieces" if rec["pack_size"] and not (already or {}).get("pack_measure") else "")
+            pack_size, pack_measure, pack_problem = pack_contents_for(already, category, rec["pack_size"], typed_measure)
+            if pack_problem:
+                problems.append(pack_problem)
 
         if problems:
             errors.append(f"Row {rec['_row']}: " + "; ".join(problems))
@@ -8412,7 +8421,7 @@ def import_purchases():
             price = None
         if not already:
             if inventory:
-                stocked[code] = {"category": category, "department": dept, "seeds_per_pack": seeds_per_pack}
+                stocked[code] = {"category": category, "department": dept, "seeds_per_pack": seeds_per_pack, "pack_size": pack_size, "pack_measure": pack_measure}
             if norm(category) not in known_categories:
                 known_categories[norm(category)] = category
                 new_categories.append(category)
@@ -8426,6 +8435,7 @@ def import_purchases():
             "invoice_no": rec["invoice_no"], "purchase_date": dates["purchase_date"] or today,
             "batch_no": rec["batch_no"] if inventory else "", "date_planted": dates["date_planted"] if inventory else "", "expiry_date": dates["expiry_date"],
             "amount_paid": amount_paid, "seeds_per_pack": seeds_per_pack, "unit": unit, "in_inventory": inventory,
+            "pack_size": pack_size, "pack_measure": pack_measure,
         })
 
     if errors:
@@ -8448,9 +8458,11 @@ def import_purchases():
 
     in_stock = sum(1 for p in purchases if p["in_inventory"])
     only_logged = len(purchases) - in_stock
+    with_packs = sum(1 for p in purchases if p["in_inventory"] and (p["seeds_per_pack"] or p["pack_size"]))
     flash(
         f"Imported {len(purchases)} purchase row(s): {in_stock - restocked} new item(s) created, {restocked} added to existing stock"
-        + (f", {only_logged} logged in Procurements only." if only_logged else "."), "ok",
+        + (f", {only_logged} logged in Procurements only." if only_logged else ".")
+        + (f" {with_packs} row(s) say how many seeds or items are in one pack." if with_packs else ""), "ok",
     )
     return redirect(url_for("procurements"))
 
