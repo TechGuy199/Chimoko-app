@@ -76,7 +76,7 @@ class PackContents(unittest.TestCase):
         self.assertIn("150 kg in stock", self.client.get("/inventory").get_data(as_text=True))
         # The same code cannot come in a different size, and a size needs its measure
         self.assertIn("already counted in packs of 50 kg", self.buy("DCOMP", "D-Compound", 1, pack_size="25", pack_measure="kg"))
-        self.assertIn("measured in", self.buy("NEW-1", "Something", 1, pack_size="5"))
+        self.assertIn("counted in", self.buy("NEW-1", "Something", 1, pack_size="5"))
         self.assertEqual(self.item("DCOMP")["quantity"], 3)
         self.assertIsNone(self.item("NEW-1"))
 
