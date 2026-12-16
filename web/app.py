@@ -2076,7 +2076,7 @@ def seeds_per_pack_for(existing, category, typed):
 # Stock is counted in packs, in the way the item is bought (a bag, a tin, a sachet). A pack can also say what it holds: 50 kg in a bag
 # of fertiliser, 15,000 seeds in a tin. Then the item can be used by that amount: what is left in an opened pack is used first, whole
 # packs are opened for the rest, and what remains of the last one is kept as the opened pack for next time.
-MEASURES = ("kg", "g", "litres", "ml")
+MEASURES = ("pieces", "kg", "g", "litres", "ml")
 MAX_PACK_SIZE = 10_000_000
 
 
@@ -2104,7 +2104,7 @@ def pack_contents_for(existing, category, typed_size, typed_measure):
         return None, None, f"what one pack holds ('{typed_size}') must be a number above zero"
     measure = typed_measure or stored_measure
     if not measure:
-        return None, None, "say what the pack's contents are measured in (kg, litres, g, ml...)"
+        return None, None, "say what the pack's contents are counted in (pieces, kg, litres, g, ml...)"
     if stored_size and (abs(stored_size - size) > 1e-6 or norm(stored_measure) != norm(measure)):
         return None, None, (f"this item is already counted in packs of {amount_words(stored_size)} {stored_measure}; "
                             f"use a new item code for packs of {amount_words(size)} {measure}")
@@ -3212,16 +3212,24 @@ def inventory_add():
         flash("Your account cannot add stock to Inventory. Ask an admin.", "error")
         return redirect(url_for("inventory"))
     db, biz = get_db(), g.user["business_id"]
-    items = db.all("SELECT item_code, name, category, department, unit FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
-    form = {k: text(k) for k in ("item_code", "name", "category", "department", "quantity", "unit", "unit_cost", "price", "note")} if request.method == "POST" else {
+    items = db.all("SELECT item_code, name, category, department, unit, seeds_per_pack, pack_size, pack_measure FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
+    fields = ("item_code", "name", "category", "department", "quantity", "unit", "unit_cost", "price", "note", "seeds_per_pack", "pack_size", "pack_measure")
+    form = {k: text(k) for k in fields} if request.method == "POST" else {
         "item_code": request.args.get("code", "").strip(), "department": "", "category": "", "note": ""}
+    # What the page's script needs to show an item's own pack size: seeds in a pack, or what one pack holds (100 pieces, 50 kg)
+    known = {i["item_code"]: {"name": i["name"], "seed": is_seed_category(i["category"]), "unit": i["unit"] or "", "seeds": i["seeds_per_pack"] or 0,
+                              "size": i["pack_size"] or 0, "measure": i["pack_measure"] or ""} for i in items}
+
+    def page():
+        return render_template("inventory_add.html", items=items, form=form, known=known, measures=MEASURES,
+                               categories=category_rows(db, biz), departments=department_names(db, biz))
 
     def again(message):
         flash(message, "error")
-        return render_template("inventory_add.html", items=items, form=form, categories=category_rows(db, biz), departments=department_names(db, biz))
+        return page()
 
     if request.method == "GET":
-        return render_template("inventory_add.html", items=items, form=form, categories=category_rows(db, biz), departments=department_names(db, biz))
+        return page()
 
     code = " ".join(text("item_code").split())[:40]
     if not code:
@@ -3235,11 +3243,25 @@ def inventory_add():
     note = " ".join(text("note").split())[:300]
     if len(note) < 3:
         return again("Say where this stock came from (for example: opening stock, from the farm). Nothing was added.")
-    existing = db.one("SELECT id, name, department, quantity FROM products WHERE business_id=? AND item_code=?", (biz, code))
+    existing = db.one("SELECT id, name, department, quantity, category, unit, seeds_per_pack, pack_size, pack_measure FROM products WHERE business_id=? AND item_code=?", (biz, code))
+    # How many seeds, or what amount or how many items, one pack holds. A new seed item must say it, as on a purchase;
+    # an item already in stock keeps its own size, and can be given one here if it has none yet.
+    category = existing["category"] if existing else resolve_category(db, biz, text("category"))
+    seeds_per_pack, problem = seeds_per_pack_for(existing, category, text("seeds_per_pack"))
+    if problem and existing and not text("seeds_per_pack"):
+        problem = None   # an item already in stock without a pack size can still be added to
+    pack_size, pack_measure = None, None
+    if not problem:
+        pack_size, pack_measure, problem = pack_contents_for(existing, category, text("pack_size"), text("pack_measure"))
+    if problem:
+        return again(problem[0].upper() + problem[1:] + ". Nothing was added.")
     try:
         if existing:
-            db.execute("UPDATE products SET quantity = quantity + ? WHERE id=? AND business_id=?", (qty, existing["id"], biz))
+            db.execute("""UPDATE products SET quantity = quantity + ?, seeds_per_pack = COALESCE(seeds_per_pack, ?),
+                          pack_size = COALESCE(pack_size, ?), pack_measure = COALESCE(pack_measure, ?) WHERE id=? AND business_id=?""",
+                       (qty, seeds_per_pack, pack_size, pack_measure, existing["id"], biz))
             item_id, name, dept, before = existing["id"], existing["name"], existing["department"], existing["quantity"]
+            unit = existing["unit"] or ""
         else:
             name = clean_name(text("name"), 120)
             if not name:
@@ -3252,10 +3274,11 @@ def inventory_add():
             except ValueError:
                 return again("Cost and selling price must be amounts of 0 or more. Nothing was added.")
             dept = text("department") if text("department") in department_names(db, biz) else "General"
+            unit = clean_name(text("unit"), 20) or (SEED_UNIT if seeds_per_pack else "")
             item_id = db.insert(
-                """INSERT INTO products (business_id, item_code, name, category, department, quantity, unit_cost, price, unit)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (biz, code, name, resolve_category(db, biz, text("category")), dept, qty, unit_cost, price, clean_name(text("unit"), 20)),
+                """INSERT INTO products (business_id, item_code, name, category, department, quantity, unit_cost, price, unit, seeds_per_pack, pack_size, pack_measure)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (biz, code, name, category, dept, qty, unit_cost, price, unit, seeds_per_pack, pack_size, pack_measure),
             )
             before = 0
         record_stock_adjustment(db, biz, "inventory_add", code, name, dept, before, before + qty, "Added", note, product_id=item_id)
@@ -3264,7 +3287,13 @@ def inventory_add():
     except DB_ERRORS:
         db.rollback()
         return again("The stock could not be saved. Please try again.")
-    flash(f"Added {qty:,} {name} to Inventory (now {before + qty:,}). No purchase was recorded.", "ok")
+    packs = f"{qty:,} {unit or 'pack'}{'' if qty == 1 or (unit or '').endswith('s') else 's'}"
+    contents = ""
+    if seeds_per_pack:
+        contents = f" That is {qty * seeds_per_pack:,} seeds in {packs} of {seeds_per_pack:,}."
+    elif pack_size:
+        contents = f" That is {amount_words(qty * pack_size)} {pack_measure} in {packs} of {amount_words(pack_size)} {pack_measure}."
+    flash(f"Added {qty:,} {name} to Inventory (now {before + qty:,}).{contents} No purchase was recorded.", "ok")
     return redirect(url_for("item", item_id=item_id))
 
 

@@ -252,9 +252,9 @@
                     <label id="detail-contents-row" {{ 'hidden' if seed }}>One of them holds <span class="muted">(optional)</span>
                         <span class="contents-pair">
                             <input name="pack_size" type="number" min="0" step="any" inputmode="decimal" value="{{ amount_words(item.pack_size).replace(',', '') if item.pack_size else '' }}" placeholder="e.g. 50" aria-label="How much one pack holds" {{ 'disabled' if seed }}>
-                            <input name="pack_measure" list="measure-choices" maxlength="20" autocomplete="off" value="{{ item.pack_measure or '' }}" placeholder="kg, litres&hellip;" aria-label="What it is measured in" {{ 'disabled' if seed }}>
+                            <input name="pack_measure" list="measure-choices" maxlength="20" autocomplete="off" value="{{ item.pack_measure or '' }}" placeholder="pieces, kg, litres&hellip;" aria-label="What it is counted in" {{ 'disabled' if seed }}>
                         </span>
-                        <small class="muted">For something measured out when used. It can then be used by the kg or litre.</small>
+                        <small class="muted">How many items or how much one pack holds, such as 100 pieces or 50 kg. It can then be used by the piece, kg or litre.</small>
                     </label>
                     <datalist id="measure-choices">{% for m in measures %}<option value="{{ m }}">{% endfor %}</datalist>
                     <label id="detail-seeds-row" {{ 'hidden' if not seed }}>Seeds per pack

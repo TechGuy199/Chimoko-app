@@ -12,22 +12,42 @@
     No purchase, supplier or payment is recorded. The addition is kept under Stock Adjustments.
 </p>
 <section class="card narrow-form">
-    <form method="post">
+    <form method="post" id="add-form" data-items="{{ known | tojson | forceescape }}">
         {{ csrf_field() }}
         <label>Item code
-            <input name="item_code" value="{{ form.item_code }}" maxlength="40" required list="add-known" autocomplete="off">
+            <input name="item_code" id="add-code" value="{{ form.item_code }}" maxlength="40" required list="add-known" autocomplete="off">
         </label>
         <datalist id="add-known">
             {% for i in items %}<option value="{{ i.item_code }}">{{ i.name }}</option>{% endfor %}
         </datalist>
         <p class="muted small">An existing code adds to that item. A new code makes a new item: fill in the details below.</p>
-        <label>Quantity to add <input name="quantity" type="number" min="1" step="1" value="{{ form.quantity }}" required></label>
+        <label>Quantity to add <input name="quantity" id="add-quantity" type="number" min="1" step="1" value="{{ form.quantity }}" required></label>
+        <fieldset class="purpose-box" id="add-pack-box">
+            <legend>What one pack holds</legend>
+            <label id="add-seeds-row"><span id="add-seeds-label">Seeds in one pack</span>
+                <input name="seeds_per_pack" id="add-seeds" type="number" min="1" step="1" inputmode="numeric" value="{{ form.seeds_per_pack }}" placeholder="e.g. 15000">
+                <small class="muted" id="add-seeds-note">For seed: the quantity above is counted in packs, and this says how many seeds are in each.</small>
+            </label>
+            <div id="add-contents-row">
+                <label><span id="add-contents-label">Items or amount in one pack</span> <span class="muted">(optional)</span>
+                    <span class="contents-pair">
+                        <input name="pack_size" id="add-pack-size" type="number" min="0" step="any" inputmode="decimal" value="{{ form.pack_size }}" placeholder="e.g. 100" aria-label="How much or how many one pack holds">
+                        <input name="pack_measure" id="add-pack-measure" list="add-measures" maxlength="20" autocomplete="off" value="{{ form.pack_measure }}" placeholder="pieces, kg, litres&hellip;" aria-label="What it is counted in">
+                    </span>
+                    <small class="muted" id="add-contents-note">A box of 100 pieces, a bag that holds 50 kg, a bottle of 1 litre. Leave it empty when each one counts as one.</small>
+                </label>
+            </div>
+            <datalist id="add-measures">
+                {% for m in measures %}<option value="{{ m }}">{% endfor %}
+            </datalist>
+            <p class="seedling-summary" id="add-pack-total" aria-live="polite"></p>
+        </fieldset>
         <label>Where it came from <input name="note" value="{{ form.note }}" maxlength="300" placeholder="e.g. Opening stock, from the farm" required></label>
         <details {{ 'open' if form.name }}>
             <summary>New item details</summary>
             <label>Name <input name="name" value="{{ form.name }}" maxlength="120"></label>
             <label>Category
-                <select name="category">
+                <select name="category" id="add-category">
                     {% for c in categories %}<option {{ 'selected' if c.name == form.category }}>{{ c.name }}</option>{% endfor %}
                 </select>
             </label>
@@ -36,7 +56,7 @@
                     {% for d in departments %}<option {{ 'selected' if d == form.department }}>{{ d }}</option>{% endfor %}
                 </select>
             </label>
-            <label>Unit (optional) <input name="unit" value="{{ form.unit }}" maxlength="20" placeholder="e.g. bags, litres"></label>
+            <label>Unit (optional) <input name="unit" id="add-unit" value="{{ form.unit }}" maxlength="20" placeholder="e.g. bags, litres"></label>
             <label>Cost per unit (optional) <input name="unit_cost" type="number" min="0" step="0.01" value="{{ form.unit_cost }}"></label>
             <label>Selling price (optional) <input name="price" type="number" min="0" step="0.01" value="{{ form.price }}"></label>
         </details>
@@ -44,3 +64,4 @@
     </form>
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ asset('inventory_add.js') }}"></script>{% endblock %}
