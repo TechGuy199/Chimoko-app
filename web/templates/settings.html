@@ -7,8 +7,12 @@
         <form method="post">
             {{ csrf_field() }}
             <label>Company / business name <input name="name" value="{{ user.business_name }}" required></label>
-            <label>Subtitle / TPIN / registration number <input name="subtitle" value="{{ user.subtitle }}"></label>
-            <label>Contact / address <input name="contact" value="{{ user.contact }}"></label>
+            <label>Registered company name (as on the ZRA certificate) <input name="registered_name" maxlength="120" value="{{ user.registered_name or '' }}"></label>
+            <label>TPIN <input name="tpin" maxlength="20" inputmode="numeric" value="{{ user.tpin or '' }}"></label>
+            <label>Physical address <input name="address" maxlength="200" value="{{ user.address or '' }}"></label>
+            <label>Subtitle (optional line under the name) <input name="subtitle" value="{{ user.subtitle }}"></label>
+            <label>Contact (phone, email) <input name="contact" value="{{ user.contact }}"></label>
+            <p class="muted small">These print under the business name on invoices, receipts, delivery notes and statements.</p>
             <label>Currency prefix (include a trailing space, e.g. "ZMW ") <input name="currency" value="{{ user.currency }}" maxlength="8"></label>
             <label>Low-stock threshold <input name="low_stock_threshold" type="number" min="0" step="1" value="{{ user.low_stock_threshold }}" required></label>
             <button class="btn primary">Save</button>

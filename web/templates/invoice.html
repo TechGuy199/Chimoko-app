@@ -84,8 +84,7 @@
 <article class="invoice">
     <header>
         <h1>{{ user.business_name }}</h1>
-        {% if user.subtitle %}<p>{{ user.subtitle }}</p>{% endif %}
-        {% if user.contact %}<p>{{ user.contact }}</p>{% endif %}
+        {% for line in business_lines(user) %}<p>{{ line }}</p>{% endfor %}
         <p class="doc-type">{{ 'Internal Farm Use Issue Note' if inv.kind == 'FARM_USE' else 'Official Sales Invoice' }}</p>
     </header>
 
@@ -148,8 +147,7 @@
 <article class="thermal" data-thermal aria-hidden="true">
     <div class="t-center">
         <h1>{{ user.business_name }}</h1>
-        {% if user.subtitle %}<p>{{ user.subtitle }}</p>{% endif %}
-        {% if user.contact %}<p>{{ user.contact }}</p>{% endif %}
+        {% for line in business_lines(user) %}<p>{{ line }}</p>{% endfor %}
         <p class="t-strong">{{ 'FARM USE ISSUE NOTE' if inv.kind == 'FARM_USE' else 'RECEIPT' }}</p>
     </div>
     <hr class="t-rule">

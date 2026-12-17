@@ -257,12 +257,33 @@ def load_user_and_check_csrf():
             flash("Your 24-hour demo has ended. The demo company, its sample data and its login have been deleted.", "notice")
 
 
+@app.template_global()
+def business_lines(user):
+    """The lines under the business name on invoices, receipts, statements and PDFs: the registered company name,
+    the subtitle, the TPIN, the physical address and the contact line. Each is left out when empty or already said."""
+    name = user["business_name"] or ""
+    subtitle, contact = (user["subtitle"] or "").strip(), (user["contact"] or "").strip()
+    registered, tpin, address = ((user.get("registered_name") or "").strip(), (user.get("tpin") or "").strip(), (user.get("address") or "").strip())
+    lines = []
+    if registered and norm(registered) != norm(name):
+        lines.append(registered)
+    if subtitle:
+        lines.append(subtitle)
+    if tpin and tpin not in subtitle:
+        lines.append(f"TPIN: {tpin}")
+    if address and norm(address) != norm(contact):
+        lines.append(address)
+    if contact:
+        lines.append(contact)
+    return lines
+
+
 def user_row(db, uid):
     """A login with its business's settings: what g.user holds while they are signed in."""
     return db.one(
         """SELECT u.id, u.business_id, u.username, u.role, u.can_sell, u.can_procure, u.can_transfer, u.can_delete, u.theme, u.glass, u.accent, u.text_size, u.font, u.text_spacing,
                   u.evening_brief AS my_brief, u.brief_day, u.assistant_voice,
-                  b.name AS business_name, b.subtitle, b.contact, b.currency, b.low_stock_threshold,
+                  b.name AS business_name, b.subtitle, b.contact, b.tpin, b.registered_name, b.address, b.currency, b.low_stock_threshold,
                   b.alert_phone, b.alert_low_stock, b.alert_permission, b.alert_preorders, b.alert_collections, b.alert_deliveries, b.alert_requests, b.alert_payroll, b.preorder_remind_days,
                   b.backup_hour, b.last_backup_at, b.last_backup_by, b.demo_expires_at, b.assistant_enabled,
                   b.wake_phrase, b.stop_phrase, b.stock_cover_days, b.evening_brief, b.brief_whatsapp,
@@ -1943,9 +1964,8 @@ def delivery_list_pdf_bytes(d, day, layout):
 
     def header(subtitle):
         out = [Paragraph(escape(g.user["business_name"]), title)]
-        for extra in (g.user["subtitle"], g.user["contact"]):
-            if extra:
-                out.append(Paragraph(escape(extra), centre))
+        for extra in business_lines(g.user):
+            out.append(Paragraph(escape(extra), centre))
         return out + [Spacer(1, 4), Paragraph(f"<b>{escape(subtitle)}</b>", centre), Spacer(1, 8)]
 
     story = header(("DELIVERY LIST" if layout == "route" else "DELIVERIES") + (f" - {day}" if day else ""))
@@ -6010,9 +6030,8 @@ def delivery_pdf(customer, d):
     grey, line = colors.HexColor("#eeeeee"), colors.HexColor("#bbbbbb")
 
     story = [Paragraph(escape(g.user["business_name"]), title)]
-    for extra in (g.user["subtitle"], g.user["contact"]):
-        if extra:
-            story.append(Paragraph(escape(extra), centre))
+    for extra in business_lines(g.user):
+        story.append(Paragraph(escape(extra), centre))
     story += [Spacer(1, 4), Paragraph("<b>DELIVERY NOTE</b>", centre), Spacer(1, 8)]
     story.append(Table(
         [
@@ -6104,9 +6123,8 @@ def statement_pdf(customer, data):
 
     summary = data["summary"]
     story = [Paragraph(escape(g.user["business_name"]), title)]
-    for extra in (g.user["subtitle"], g.user["contact"]):
-        if extra:
-            story.append(Paragraph(escape(extra), centre))
+    for extra in business_lines(g.user):
+        story.append(Paragraph(escape(extra), centre))
     story += [
         Spacer(1, 4), Paragraph("<b>CUSTOMER STATEMENT</b>", centre), Spacer(1, 8),
         Table(
@@ -7133,9 +7151,8 @@ def supplier_pdf(supplier, data):
 
     summary, period = data["summary"], data["period"]
     story = [Paragraph(escape(g.user["business_name"]), title)]
-    for extra in (g.user["subtitle"], g.user["contact"]):
-        if extra:
-            story.append(Paragraph(escape(extra), centre))
+    for extra in business_lines(g.user):
+        story.append(Paragraph(escape(extra), centre))
     covering = f"{period['start'] or 'the start'} to {period['end'] or 'today'}" if period["on"] else "all dates"
     story += [
         Spacer(1, 4), Paragraph("<b>SUPPLIER STATEMENT</b>", centre), Spacer(1, 8),
@@ -11694,9 +11711,8 @@ def standing_pdf_bytes(s, period):
         return Table(rows, colWidths=[w * mm for w in widths], style=TableStyle(style))
 
     story = [Paragraph(escape(g.user["business_name"]), title)]
-    for extra in (g.user["subtitle"], g.user["contact"]):
-        if extra:
-            story.append(Paragraph(escape(extra), centre))
+    for extra in business_lines(g.user):
+        story.append(Paragraph(escape(extra), centre))
     story += [Spacer(1, 4), Paragraph("<b>FINANCIAL STANDING</b>", centre), Paragraph(escape(f"As at {s['as_of']}"), centre), Spacer(1, 6)]
 
     story.append(Paragraph("What we have", heading))
@@ -13540,8 +13556,9 @@ def settings():
             # The currency keeps its trailing space ("ZMW ") so amounts read "ZMW 10.00"
             currency = request.form.get("currency", "")[:8]
             db.execute(
-                "UPDATE businesses SET name=?, subtitle=?, contact=?, currency=?, low_stock_threshold=? WHERE id=?",
-                (name, text("subtitle"), text("contact"), currency, threshold, biz),
+                "UPDATE businesses SET name=?, subtitle=?, contact=?, currency=?, low_stock_threshold=?, tpin=?, registered_name=?, address=? WHERE id=?",
+                (name, text("subtitle"), text("contact"), currency, threshold, " ".join(text("tpin").split())[:20],
+                 " ".join(text("registered_name").split())[:120], " ".join(text("address").split())[:200], biz),
             )
             db.commit()
             flash("Business details saved.", "ok")

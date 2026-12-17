@@ -570,6 +570,16 @@ def init_schema():
         add_column(db, "procurements", "amount_paid", "DOUBLE PRECISION")
         db.execute("UPDATE procurements SET amount_paid = total_cost WHERE amount_paid IS NULL")
         add_column(db, "invoices", "customer_id", "INTEGER")
+        # The business's tax details, printed under its name on invoices, receipts and statements. NULL means never set,
+        # so the one-time fill below runs once: once saved in Settings (even blank) the values are the business's own.
+        add_column(db, "businesses", "tpin", "TEXT")
+        add_column(db, "businesses", "registered_name", "TEXT")
+        add_column(db, "businesses", "address", "TEXT")
+        # Placid Seedlings' details from its ZRA TPIN registration certificate (issued 14 Oct 2026)
+        db.execute(
+            "UPDATE businesses SET tpin=?, registered_name=?, address=? WHERE tpin IS NULL AND LOWER(name) LIKE ?",
+            ("2989702990", "Placid Enterprise Limited", "7109/M Mumbwa Road, Lusaka West, Lusaka, Lusaka Province", "%placid%"),
+        )
         # A cancelled invoice is kept (unlike a deleted one): it stays visible with its original amounts, but its
         # balance owed is zeroed and it is left out of revenue, receivables and reports.
         add_column(db, "invoices", "cancelled_at", "TEXT")

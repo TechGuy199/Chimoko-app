@@ -30,8 +30,7 @@
 <article class="statement delivery-note">
     <header>
         <h1>{{ user.business_name }}</h1>
-        {% if user.subtitle %}<p class="muted">{{ user.subtitle }}</p>{% endif %}
-        {% if user.contact %}<p class="muted">{{ user.contact }}</p>{% endif %}
+        {% for line in business_lines(user) %}<p class="muted">{{ line }}</p>{% endfor %}
         <p class="doc-type">Delivery Note</p>
     </header>
 
