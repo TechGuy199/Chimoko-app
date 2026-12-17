@@ -131,12 +131,13 @@
                 <label>How it was paid
                     <select name="payment_method" id="pay-method" data-method-select required>
                         <option value="">Choose: cash, bank, Airtel Money or MTN Money</option>
-                        {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ label }}">{{ method }}</option>{% endfor %}
+                        {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ 'Reference' if method == 'Cash' else label }}">{{ method }}</option>{% endfor %}
                         <option value="Pre-payment" data-reference-label="Note">Pre-payment (money the customer paid ahead)</option>
                     </select>
                 </label>
                 <p class="muted hint" id="ahead-hint" hidden></p>
                 <label><span data-reference-text>Reference number</span> (optional) <input name="payment_reference" id="pay-reference" maxlength="60" data-reference autocomplete="off"></label>
+                <small class="muted">The receipt number is made by itself when the sale is saved, and shows on the invoice.</small>
             </div>
             <fieldset class="collection">
                 <legend>Collection</legend>

@@ -21,6 +21,9 @@
     const contentsHelp = contentsNote.textContent;
     const SEED_WORD = /\bseeds?\b/i;   // same rule as the server: "Seedlings" does not count
     let forced = false;
+    const gramsRow = document.getElementById("add-grams-row");
+    const grams = document.getElementById("add-grams");
+    let gramsForced = false;
 
     let known = {};
     try { known = JSON.parse(form.dataset.items || "{}"); } catch (e) { /* the server still checks everything */ }
@@ -32,6 +35,13 @@
         const packName = (item && item.unit) || (unit && unit.value.trim()) || "pack";
 
         seedsRow.hidden = !isSeed;
+        if (gramsRow) {
+            gramsRow.hidden = !isSeed;
+            grams.disabled = !isSeed;
+            if (gramsForced) grams.value = "";
+            grams.readOnly = gramsForced = false;
+            if (item && isSeed && item.grams) { grams.value = item.grams; grams.readOnly = gramsForced = true; }
+        }
         seeds.disabled = !isSeed;
         seeds.required = isSeed && !item;   // a new seed item must say it; one in stock may have none yet
         contentsRow.hidden = isSeed;

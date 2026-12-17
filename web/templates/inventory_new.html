@@ -81,7 +81,13 @@
         <h2><span class="step">3</span> The details</h2>
         <p id="restock-note" class="flash notice" hidden></p>
         <label>Item code <span class="muted" id="code-hint"></span> <input name="item_code" id="purchase-code" required value="{{ pre_code }}"></label>
-        <label>Item name <input name="name" id="purchase-name" required value="{{ pre_name }}"></label>
+        <label>Item name <span class="muted">(start typing: products entered before pop up)</span>
+            <input name="name" id="purchase-name" required value="{{ pre_name }}" list="product-names" autocomplete="off" data-product-lookup="purchase-code" data-lookup-hint="name-hint">
+            <small class="muted" id="name-hint"></small>
+        </label>
+        <datalist id="product-names">
+            {% for code, k in known.items() %}<option value="{{ k.name }}" data-code="{{ code }}">{{ code }}{% if k.seeds %} · {{ '{:,}'.format(k.seeds) }} seeds a pack{% endif %}{% if k.grams %} · {{ amount_words(k.grams) }} g{% endif %}</option>{% endfor %}
+        </datalist>
         <label data-inventory-only>Bought as (how it comes: bag, tin, sachet, bottle, box&hellip;)
             <input name="unit" id="purchase-unit" list="unit-choices" maxlength="30" autocomplete="off" placeholder="e.g. bag">
             <small class="muted" id="unit-note"></small>
@@ -89,6 +95,10 @@
         <label id="seeds-row" hidden><span id="seeds-label">Seeds in one pack</span>
             <input name="seeds_per_pack" id="purchase-seeds" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 15000">
             <small class="muted" id="seeds-note">Quantity bought below is counted in packs.</small>
+        </label>
+        <label id="grams-row" hidden>Grams in one pack <span class="muted">(optional)</span>
+            <input name="pack_grams" id="purchase-grams" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 50">
+            <small class="muted" id="grams-note">Saved with the product, so the seeds in a gram are known next time.</small>
         </label>
         <div id="contents-row" data-inventory-only>
             <label><span id="contents-label">One pack holds</span> <span class="muted">(optional)</span>
@@ -131,7 +141,7 @@
         <label>Supplier phone number (optional) <input name="supplier_phone" id="purchase-supplier-phone" maxlength="40"></label>
         <label>Supplier invoice number (as on the paper invoice) <input name="invoice_no" maxlength="40"></label>
         <label>Purchase date <input name="purchase_date" type="date" value="{{ today }}"></label>
-        <label data-inventory-only>Batch number <input name="batch_no"></label>
+        <label data-inventory-only>Batch number <span class="muted">(filled in by itself)</span> <input name="batch_no" id="purchase-batch" value="{{ batch }}"></label>
         <label data-inventory-only>Date planted <input name="date_planted" type="date"></label>
         <label>Expiry date <input name="expiry_date" type="date"></label>
         <label>Payment to supplier
@@ -154,4 +164,4 @@
     </section>
 </form>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('payment_method.js') }}"></script><script src="{{ asset('inventory.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('payment_method.js') }}"></script><script src="{{ asset('inventory.js') }}"></script><script src="{{ asset('product_lookup.js') }}"></script>{% endblock %}

@@ -561,6 +561,14 @@ def add_column(db, table, column, definition):
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+# Money moved from a customer's pre-payment onto their invoices starts with these words in the cashbook; it is not new money, so no receipt
+NO_RECEIPT_PREFIX = "Payment on account from money paid ahead"
+
+
+def receipt_label(number):
+    return f"RCT-{number:05d}"
+
+
 def init_schema():
     db = Database()
     try:
@@ -596,6 +604,27 @@ def init_schema():
         # Placid's two kinds of seedling tray and what a worker is paid for planting one (client's notes, Dec 2026; Mark confirmed the
         # pay is per tray planted): Big, 242 holes, K1.70; Small, 128 holes, K0.85. Added once (trays_filled), and only a kind whose
         # hole count is not set up yet, so a kind already made in HR Settings keeps its own name and pay.
+        # Receipt numbers (client, Dec 2026): every payment received toward a sale gets its own number (RCT-00001), made by the app,
+        # never typed. receipt_seq is the last number given. Money moved from a pre-payment onto invoices is not new money, so it gets none.
+        add_column(db, "cashbook", "receipt_no", "TEXT")
+        add_column(db, "businesses", "receipt_seq", "INTEGER")
+        add_column(db, "businesses", "receipts_filled", "INTEGER")
+        db.execute("CREATE INDEX IF NOT EXISTS cashbook_by_receipt ON cashbook (business_id, receipt_no)")
+        # Payments recorded before then are numbered once, oldest first. Only the number is added: no amount changes.
+        for b in db.all("SELECT id, receipt_seq FROM businesses WHERE receipts_filled IS NULL"):
+            if db.execute("UPDATE businesses SET receipts_filled=1 WHERE id=? AND receipts_filled IS NULL", (b["id"],)).rowcount != 1:
+                continue
+            rows = db.all(
+                f"""SELECT id FROM cashbook WHERE business_id=? AND direction='in' AND amount > 0 AND category IN ('sale', 'customer_payment')
+                    AND receipt_no IS NULL AND description NOT LIKE ? ORDER BY occurred_at, id""",
+                (b["id"], NO_RECEIPT_PREFIX + "%"),
+            )
+            start = b["receipt_seq"] or 0
+            if rows:
+                db.many("UPDATE cashbook SET receipt_no=? WHERE id=?", [(receipt_label(start + n), r["id"]) for n, r in enumerate(rows, 1)])
+            db.execute("UPDATE businesses SET receipt_seq=? WHERE id=?", (start + len(rows), b["id"]))
+        # What one pack of seed weighs, so seeds per gram can be worked out and filled in for the next purchase of the same product
+        add_column(db, "products", "pack_grams", "DOUBLE PRECISION")
         add_column(db, "businesses", "trays_filled", "INTEGER")
         for b in db.all("SELECT id FROM businesses WHERE trays_filled IS NULL AND LOWER(name) LIKE ?", ("%placid%",)):
             have = {t["holes"] for t in db.all("SELECT holes FROM tray_types WHERE business_id=? AND active=1", (b["id"],))}

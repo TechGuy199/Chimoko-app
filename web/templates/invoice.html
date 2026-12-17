@@ -138,6 +138,8 @@
         <dt>Amount paid</dt><dd>{{ inv.amount_paid|money }}</dd>
         {% set paid_with = paid_by|selectattr('direction', 'equalto', 'in')|selectattr('amount', 'gt', 0)|map(attribute='method')|reject('equalto', 'Not recorded')|unique|list %}
         {% if paid_with %}<dt>Paid by</dt><dd>{{ paid_with|join(', ') }}</dd>{% endif %}
+        {% set receipts = paid_by|selectattr('receipt_no')|list %}
+        {% if receipts %}<dt>Receipt no</dt><dd>{% for r in receipts %}{{ r.receipt_no }}{% if receipts|length > 1 %} ({{ r.amount|money }}, {{ r.occurred_at[:10] }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}</dd>{% endif %}
         <dt>Balance due</dt><dd>{{ inv.balance_due|money }}</dd>
     </dl>
 
@@ -159,7 +161,7 @@
     <p class="t-row"><span>Served by</span><span>{{ inv.created_by }}</span></p>
     <p class="t-row"><span>{{ 'To' if inv.kind == 'FARM_USE' else 'Customer' }}</span><span>{{ inv.customer_name }}</span></p>
     {% if inv.customer_phone %}<p class="t-row"><span>Phone</span><span>{{ inv.customer_phone }}</span></p>{% endif %}
-    {% if inv.kind != 'FARM_USE' %}<p class="t-row"><span>Collection</span><span>{% if inv.deliver_on %}For delivery {{ inv.deliver_on }}{% elif inv.collect_on %}To collect {{ inv.collect_on }}{% else %}Collection now{% endif %}</span></p>{% endif %}
+    {% if inv.kind != 'FARM_USE' and not inv.deliver_on and not inv.collect_on %}<p class="t-row"><span>Collection</span><span>Collection now</span></p>{% endif %}
     <hr class="t-rule">
     {% for line in lines %}
     <div class="t-item">
@@ -178,11 +180,12 @@
     <p class="t-row"><span>Paid</span><span>{{ inv.amount_paid|money }}</span></p>
     {% set paid_with = paid_by|selectattr('direction', 'equalto', 'in')|selectattr('amount', 'gt', 0)|map(attribute='method')|reject('equalto', 'Not recorded')|unique|list %}
     {% if paid_with %}<p class="t-row"><span>By</span><span>{{ paid_with|join(', ') }}</span></p>{% endif %}
+    {% for r in paid_by if r.receipt_no %}<p class="t-row"><span>Receipt no</span><span>{{ r.receipt_no }}{% if not loop.first or not loop.last %} &middot; {{ r.amount|money }}{% endif %}</span></p>{% endfor %}
     {% if inv.balance_due > 0.005 %}<p class="t-row t-strong"><span>Balance due</span><span>{{ inv.balance_due|money }}</span></p>{% endif %}
     <p class="t-row"><span>Status</span><span>{{ inv.payment_status }}</span></p>
     {% endif %}
-    {% if inv.deliver_on %}<p class="t-row"><span>Delivery</span><span>{{ 'Delivered ' ~ inv.delivered_at[:10] if inv.delivered_at else inv.deliver_on }}</span></p>{% endif %}
-    {% if inv.collect_on %}<p class="t-row"><span>Collection</span><span>{{ 'Collected ' ~ inv.collected_at[:10] if inv.collected_at else inv.collect_on }}</span></p>{% endif %}
+    {% if inv.deliver_on %}<p class="t-row"><span>Collection</span><span>For delivery {{ 'delivered ' ~ inv.delivered_at[:10] if inv.delivered_at else inv.deliver_on }}</span></p>{% endif %}
+    {% if inv.collect_on %}<p class="t-row"><span>Collection</span><span>To collect {{ 'collected ' ~ inv.collected_at[:10] if inv.collected_at else inv.collect_on }}</span></p>{% endif %}
     {% if inv.payment_status == 'Cancelled' %}<p class="t-center t-strong">CANCELLED</p>{% endif %}
     <hr class="t-rule">
     <p class="t-center">Thank you for your business!</p>

@@ -53,6 +53,18 @@
     // Same rule as the server: the word "seed" or "seeds" in the category name ("Seedlings" does not count)
     const SEED_WORD = /\bseeds?\b/i;
     let unitWasForced = false;   // true while the unit box shows a value this script put there
+    const gramsRow = document.getElementById("grams-row");
+    const grams = document.getElementById("purchase-grams");
+    const gramsNote = document.getElementById("grams-note");
+    let gramsForced = false;     // true while the grams box shows a known product's own weight
+    // The batch number is filled in by itself (B and the purchase date) until it is typed over
+    const batch = document.getElementById("purchase-batch");
+    const bought = form.querySelector('input[name="purchase_date"]');
+    let batchTouched = false;
+    if (batch) batch.addEventListener("input", function () { batchTouched = true; });
+    if (batch && bought) bought.addEventListener("change", function () {
+        if (!batchTouched && bought.value) batch.value = "B" + bought.value.replace(/-/g, "").slice(2);
+    });
 
     function choose(radios, value) {
         radios.forEach(function (radio) { radio.checked = radio.value === value; });
@@ -136,6 +148,23 @@
         paintTotal(inventory, isSeed, packName);
 
         paintPurpose(inventory, item, isSeed);
+
+        // Grams in one pack of seed: remembered with the product, so a known product fills it in; shows the seeds in a gram
+        gramsRow.hidden = !isSeed;
+        grams.disabled = !isSeed;
+        if (item && item.grams) {
+            grams.value = item.grams;
+            grams.readOnly = true;
+            gramsForced = true;
+        } else {
+            if (gramsForced) grams.value = "";
+            grams.readOnly = false;
+            gramsForced = false;
+        }
+        const g = parseFloat(grams.value), perPack = parseFloat(seeds.value || (item && item.seeds) || "");
+        gramsNote.textContent = g > 0 && perPack > 0
+            ? "About " + Math.round(perPack / g).toLocaleString() + " seeds in a gram."
+            : "Saved with the product, so the seeds in a gram are known next time.";
 
         if (item && item.seeds) {
             // Already counted in packs of this size, so the size is fixed
@@ -254,7 +283,7 @@
     code.addEventListener("input", refresh);
     categories.concat(departments).forEach(function (radio) { radio.addEventListener("change", refresh); });
     unit.addEventListener("input", refresh);
-    [seeds, packSize, packMeasure].forEach(function (field) { field.addEventListener("input", refresh); });
+    [seeds, packSize, packMeasure, grams].forEach(function (field) { field.addEventListener("input", refresh); });
     refresh();
 
     // A code that matches an item also fills in its name, unless a name has already been typed

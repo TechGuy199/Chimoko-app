@@ -44,7 +44,7 @@
                 <label>How it was paid
                     <select name="payment_method" data-method-select required>
                         <option value="">Choose: cash, bank, Airtel Money or MTN Money</option>
-                        {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ label }}">{{ method }}</option>{% endfor %}
+                        {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ 'Reference' if method == 'Cash' and inv is defined else label }}">{{ method }}</option>{% endfor %}
                         {% if prepay_ahead and prepay_ahead > 0.005 %}<option value="Pre-payment" data-reference-label="Note">Pre-payment ({{ prepay_ahead|money }} paid ahead)</option>{% endif %}
                     </select>
                 </label>

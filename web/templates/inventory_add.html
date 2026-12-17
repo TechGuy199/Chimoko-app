@@ -14,6 +14,13 @@
 <section class="card narrow-form">
     <form method="post" id="add-form" data-items="{{ known | tojson | forceescape }}">
         {{ csrf_field() }}
+        <label>Product name <span class="muted">(start typing: products entered before pop up)</span>
+            <input id="add-lookup" list="add-names" autocomplete="off" data-product-lookup="add-code" data-lookup-hint="add-lookup-hint" placeholder="e.g. Musketeer">
+            <small class="muted" id="add-lookup-hint"></small>
+        </label>
+        <datalist id="add-names">
+            {% for i in items %}<option value="{{ i.name }}" data-code="{{ i.item_code }}">{{ i.item_code }}</option>{% endfor %}
+        </datalist>
         <label>Item code
             <input name="item_code" id="add-code" value="{{ form.item_code }}" maxlength="40" required list="add-known" autocomplete="off">
         </label>
@@ -27,6 +34,9 @@
             <label id="add-seeds-row"><span id="add-seeds-label">Seeds in one pack</span>
                 <input name="seeds_per_pack" id="add-seeds" type="number" min="1" step="1" inputmode="numeric" value="{{ form.seeds_per_pack }}" placeholder="e.g. 15000">
                 <small class="muted" id="add-seeds-note">For seed: the quantity above is counted in packs, and this says how many seeds are in each.</small>
+            </label>
+            <label id="add-grams-row">Grams in one pack <span class="muted">(optional)</span>
+                <input name="pack_grams" id="add-grams" type="number" min="0" step="any" inputmode="decimal" value="{{ form.pack_grams }}" placeholder="e.g. 50">
             </label>
             <div id="add-contents-row">
                 <label><span id="add-contents-label">Items or amount in one pack</span> <span class="muted">(optional)</span>
@@ -64,4 +74,4 @@
     </form>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('inventory_add.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('inventory_add.js') }}"></script><script src="{{ asset('product_lookup.js') }}"></script>{% endblock %}

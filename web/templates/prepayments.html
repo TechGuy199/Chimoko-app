@@ -21,7 +21,7 @@
         <input name="amount" type="number" min="0.01" step="0.01" placeholder="Amount paid ahead" aria-label="Amount paid ahead" required>
         <select name="payment_method" aria-label="How it was paid" data-method-select required>
             <option value="">How it was paid</option>
-            {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ label }}">{{ method }}</option>{% endfor %}
+            {% for method, label in methods %}<option value="{{ method }}" data-reference-label="{{ 'Reference' if method == 'Cash' else label }}">{{ method }}</option>{% endfor %}
         </select>
         <input name="payment_reference" maxlength="60" placeholder="Reference (optional)" aria-label="Reference" data-reference autocomplete="off">
         <input name="note" maxlength="120" placeholder="What it is for (optional)" aria-label="Note">

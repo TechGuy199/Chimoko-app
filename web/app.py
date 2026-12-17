@@ -25,7 +25,7 @@ from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 import xlsxwriter
 
-from db import (DB_ERRORS, IS_POSTGRES, Database, RestoreError, delete_business, export_business, init_schema, mark_startup_done, restore_business,
+from db import (DB_ERRORS, NO_RECEIPT_PREFIX, receipt_label, IS_POSTGRES, Database, RestoreError, delete_business, export_business, init_schema, mark_startup_done, restore_business,
                 startup_done, startup_signature, wipe_all_data)
 import assistant
 import gdrive
@@ -2397,7 +2397,7 @@ def procurement_new():
 def purchase_form(origin):
     """The guided purchase form: is it an inventory item, which category, which department, then the details."""
     db, biz = get_db(), g.user["business_id"]
-    items = db.all("SELECT item_code, name, category, department, seeds_per_pack, unit, purpose, pack_size, pack_measure FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
+    items = db.all("SELECT item_code, name, category, department, seeds_per_pack, unit, purpose, pack_size, pack_measure, pack_grams FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
     # How the latest purchase of each item was split, so a restock of an item bought for both starts from the same share for sale
     shares = {}
     for r in db.all("SELECT item_code, quantity, sale_qty FROM procurements WHERE business_id=? AND sale_qty IS NOT NULL AND quantity > 0 ORDER BY id", (biz,)):
@@ -2412,7 +2412,7 @@ def purchase_form(origin):
         i["item_code"]: {
             "name": i["name"], "category": i["category"] or "General", "department": i["department"] or "General",
             "seeds": i["seeds_per_pack"] or 0, "unit": i["unit"] or "", "purpose": i["purpose"] or "", "share": shares.get(i["item_code"]),
-            "size": i["pack_size"] or 0, "measure": i["pack_measure"] or "",
+            "size": i["pack_size"] or 0, "measure": i["pack_measure"] or "", "grams": i["pack_grams"] or 0,
         }
         for i in items
     }
@@ -2431,7 +2431,7 @@ def purchase_form(origin):
         known_suppliers=db.all("SELECT name, phone FROM suppliers WHERE business_id=? ORDER BY name LIMIT 1000", (biz,)), departments=departments, known=known, today=now().strftime("%Y-%m-%d"), units=unit_choices(db, biz),
         pre_category=next((c["name"] for c in categories if norm(c["name"]) == want_cat), ""),
         pre_department=next((d["name"] for d in departments if norm(d["name"]) == want_dept), ""),
-        pre_code=code, pre_name=start["name"] if start else "",
+        pre_code=code, pre_name=start["name"] if start else "", batch=auto_batch(),
     )
 
 
@@ -2794,7 +2794,7 @@ def purchase():
             "in_inventory": inventory, "amount_paid": amount_paid, "seeds_per_pack": seeds_per_pack, "purpose": purpose, "sale_qty": sale_qty,
             # How it is bought: a bag, a tin, a sachet. A seed item with nothing said is counted in packs
             "unit": (resolve_unit(db, biz, text("unit")) or (SEED_UNIT if seeds_per_pack else "")) if inventory else "",
-            "pack_size": pack_size, "pack_measure": pack_measure,
+            "pack_size": pack_size, "pack_measure": pack_measure, "pack_grams": read_pack_grams() if seeds_per_pack else None,
             "item_code": code, "name": name, "category": category, "department": department,
             "quantity": qty, "unit_cost": unit_cost, "price": price, "supplier_name": text("supplier_name"), "supplier_phone": text("supplier_phone"),
             "payment_method": method, "payment_reference": reference,
@@ -2825,6 +2825,21 @@ def purchase():
     return redirect(url_for("inventory" if inventory and origin == "inventory" else "procurements"))
 
 
+def auto_batch(day=None):
+    """The batch number a product gets when none is typed: B and the date it came in, as yymmdd (B261217)."""
+    day = (day or "").strip()[:10] or now().strftime("%Y-%m-%d")
+    return "B" + day.replace("-", "")[2:]
+
+
+def read_pack_grams():
+    """What one pack of seed weighs in grams, from the form; None when left empty or not a number above 0."""
+    try:
+        grams = float(text("pack_grams").replace(",", "")) if text("pack_grams") else None
+    except ValueError:
+        return None
+    return round(grams, 3) if grams and 0 < grams < 1_000_000 else None
+
+
 def record_purchase(db, biz, p):
     """Logs one purchase in the procurement log and, when it is an inventory item, adds it to stock too. Shared by the purchase form and the CSV import.
 
@@ -2833,6 +2848,8 @@ def record_purchase(db, biz, p):
     Returns the existing item's name when the code was already in stock, otherwise None. The caller commits.
     """
     inventory = p.get("in_inventory", True)
+    if inventory and not (p.get("batch_no") or "").strip():
+        p = dict(p, batch_no=auto_batch(p.get("purchase_date")))   # left empty: the batch number is filled in by itself
     existing = db.one("SELECT id, name, price, category, department, unit, purpose, batch_no, date_planted FROM products WHERE business_id=? AND item_code=?", (biz, p["item_code"])) if inventory else None
     # What is for sale goes straight on the POS; only the rest is kept in inventory (farm use). The item remembers what it is bought
     # for; one bought both ways over time is 'both'. A purchase that does not say (an import, the assistant) changes neither.
@@ -2850,20 +2867,20 @@ def record_purchase(db, biz, p):
         db.execute(
             """UPDATE products SET quantity = quantity + ?, unit_cost=?, price=?, batch_no=?, supplier_name=?, invoice_no=?, purchase_date=?, expiry_date=?,
                                   seeds_per_pack = COALESCE(?, seeds_per_pack), unit=?, purpose = COALESCE(?, purpose),
-                                  pack_size = COALESCE(?, pack_size), pack_measure = COALESCE(?, pack_measure)
+                                  pack_size = COALESCE(?, pack_size), pack_measure = COALESCE(?, pack_measure), pack_grams = COALESCE(?, pack_grams)
                WHERE id=? AND business_id=?""",
             (kept_qty, p["unit_cost"], price, p["batch_no"], p["supplier_name"], p["invoice_no"], p["purchase_date"], p["expiry_date"],
-             p.get("seeds_per_pack"), unit, purpose, p.get("pack_size"), p.get("pack_measure"), existing["id"], biz),
+             p.get("seeds_per_pack"), unit, purpose, p.get("pack_size"), p.get("pack_measure"), p.get("pack_grams"), existing["id"], biz),
         )
     elif inventory:
         price = p["unit_cost"] if p["price"] is None else p["price"]
         db.execute(
-            """INSERT INTO products (business_id, item_code, name, category, department, batch_no, date_planted, quantity, unit_cost, price, supplier_name, invoice_no, purchase_date, expiry_date, seeds_per_pack, unit, purpose, pack_size, pack_measure)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO products (business_id, item_code, name, category, department, batch_no, date_planted, quantity, unit_cost, price, supplier_name, invoice_no, purchase_date, expiry_date, seeds_per_pack, unit, purpose, pack_size, pack_measure, pack_grams)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 biz, p["item_code"], p["name"], p["category"], p["department"], p["batch_no"], p["date_planted"], kept_qty,
                 p["unit_cost"], price, p["supplier_name"], p["invoice_no"], p["purchase_date"], p["expiry_date"], p.get("seeds_per_pack"), p.get("unit") or "", purpose,
-                p.get("pack_size"), p.get("pack_measure"),
+                p.get("pack_size"), p.get("pack_measure"), p.get("pack_grams"),
             ),
         )
     total_cost = round(p["quantity"] * p["unit_cost"], 2)
@@ -3262,13 +3279,13 @@ def inventory_add():
         flash("Your account cannot add stock to Inventory. Ask an admin.", "error")
         return redirect(url_for("inventory"))
     db, biz = get_db(), g.user["business_id"]
-    items = db.all("SELECT item_code, name, category, department, unit, seeds_per_pack, pack_size, pack_measure FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
-    fields = ("item_code", "name", "category", "department", "quantity", "unit", "unit_cost", "price", "note", "seeds_per_pack", "pack_size", "pack_measure")
+    items = db.all("SELECT item_code, name, category, department, unit, seeds_per_pack, pack_size, pack_measure, pack_grams FROM products WHERE business_id=? ORDER BY name LIMIT 5000", (biz,))
+    fields = ("item_code", "name", "category", "department", "quantity", "unit", "unit_cost", "price", "note", "seeds_per_pack", "pack_size", "pack_measure", "pack_grams")
     form = {k: text(k) for k in fields} if request.method == "POST" else {
         "item_code": request.args.get("code", "").strip(), "department": "", "category": "", "note": ""}
     # What the page's script needs to show an item's own pack size: seeds in a pack, or what one pack holds (100 pieces, 50 kg)
     known = {i["item_code"]: {"name": i["name"], "seed": is_seed_category(i["category"]), "unit": i["unit"] or "", "seeds": i["seeds_per_pack"] or 0,
-                              "size": i["pack_size"] or 0, "measure": i["pack_measure"] or ""} for i in items}
+                              "size": i["pack_size"] or 0, "measure": i["pack_measure"] or "", "grams": i["pack_grams"] or 0} for i in items}
 
     def page():
         return render_template("inventory_add.html", items=items, form=form, known=known, measures=MEASURES,
@@ -3308,8 +3325,8 @@ def inventory_add():
     try:
         if existing:
             db.execute("""UPDATE products SET quantity = quantity + ?, seeds_per_pack = COALESCE(seeds_per_pack, ?),
-                          pack_size = COALESCE(pack_size, ?), pack_measure = COALESCE(pack_measure, ?) WHERE id=? AND business_id=?""",
-                       (qty, seeds_per_pack, pack_size, pack_measure, existing["id"], biz))
+                          pack_size = COALESCE(pack_size, ?), pack_measure = COALESCE(pack_measure, ?), pack_grams = COALESCE(pack_grams, ?) WHERE id=? AND business_id=?""",
+                       (qty, seeds_per_pack, pack_size, pack_measure, read_pack_grams() if seeds_per_pack else None, existing["id"], biz))
             item_id, name, dept, before = existing["id"], existing["name"], existing["department"], existing["quantity"]
             unit = existing["unit"] or ""
         else:
@@ -3326,9 +3343,10 @@ def inventory_add():
             dept = text("department") if text("department") in department_names(db, biz) else "General"
             unit = clean_name(text("unit"), 20) or (SEED_UNIT if seeds_per_pack else "")
             item_id = db.insert(
-                """INSERT INTO products (business_id, item_code, name, category, department, quantity, unit_cost, price, unit, seeds_per_pack, pack_size, pack_measure)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (biz, code, name, category, dept, qty, unit_cost, price, unit, seeds_per_pack, pack_size, pack_measure),
+                """INSERT INTO products (business_id, item_code, name, category, department, quantity, unit_cost, price, unit, seeds_per_pack, pack_size, pack_measure, pack_grams, batch_no)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (biz, code, name, category, dept, qty, unit_cost, price, unit, seeds_per_pack, pack_size, pack_measure,
+                 read_pack_grams() if seeds_per_pack else None, auto_batch()),
             )
             before = 0
         record_stock_adjustment(db, biz, "inventory_add", code, name, dept, before, before + qty, "Added", note, product_id=item_id)
@@ -3826,9 +3844,13 @@ def history_filter(biz, q, start, end, waiting=False):
         where += " AND kind='SALE' AND collect_on IS NOT NULL AND collected_at IS NULL AND COALESCE(payment_status, '') <> 'Cancelled'"
     if q:
         like = f"%{q.lower()}%"
+        # A receipt number finds the invoice it was paid on; one from a payment on a customer's account finds that customer's invoices
         where += """ AND (LOWER(invoice_no) LIKE ? OR LOWER(customer_name) LIKE ? OR LOWER(customer_phone) LIKE ?
-                     OR EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id = invoices.id AND LOWER(ii.item_name) LIKE ?))"""
-        params += [like, like, like, like]
+                     OR EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id = invoices.id AND LOWER(ii.item_name) LIKE ?)
+                     OR EXISTS (SELECT 1 FROM cashbook cb WHERE cb.business_id = invoices.business_id AND cb.receipt_no IS NOT NULL
+                                AND LOWER(cb.receipt_no) LIKE ? AND ((cb.source = 'invoice' AND cb.source_id = invoices.id)
+                                                                     OR (cb.source = 'customer' AND cb.source_id = invoices.customer_id))))"""
+        params += [like, like, like, like, like]
     # created_at is stored as 'YYYY-MM-DD HH:MM:SS' text, so whole days compare as text, the same way the reports do
     if start:
         where += " AND created_at >= ?"
@@ -6936,14 +6958,24 @@ def record_money(db, biz, direction, amount, method, category, reference="", par
     if abs(amount) < 0.005:
         return None
     stamp = now().strftime("%Y-%m-%d %H:%M:%S")
+    # Money received for a sale or on a customer's account gets its own receipt number, made here and never typed
+    receipt = None
+    if direction == "in" and amount > 0 and category in ("sale", "customer_payment") and not (description or "").startswith(NO_RECEIPT_PREFIX):
+        receipt = next_receipt(db, biz)
     return db.insert(
-        """INSERT INTO cashbook (business_id, direction, amount, method, reference, category, party, description, source, source_id, occurred_at, recorded_by, recorded_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO cashbook (business_id, direction, amount, method, reference, category, party, description, source, source_id, occurred_at, recorded_by, recorded_at, receipt_no)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             biz, direction, amount, method or NOT_RECORDED, (reference or "")[:60], category, (party or "")[:100], (description or "")[:200],
-            source, source_id, when or stamp, by or g.user["username"], stamp,
+            source, source_id, when or stamp, by or g.user["username"], stamp, receipt,
         ),
     )
+
+
+def next_receipt(db, biz):
+    """The next receipt number for the business (RCT-00042). The row lock on the business keeps two payments from sharing one."""
+    db.execute("UPDATE businesses SET receipt_seq = COALESCE(receipt_seq, 0) + 1 WHERE id=?", (biz,))
+    return receipt_label(db.one("SELECT receipt_seq FROM businesses WHERE id=?", (biz,))["receipt_seq"])
 
 
 def read_money_method(required=True):
@@ -6974,7 +7006,7 @@ def read_correction_method():
 def money_lines(db, biz, source, source_id):
     """The cashbook entries belonging to one invoice, purchase or payslip, oldest first."""
     return db.all(
-        """SELECT direction, amount, method, reference, category, occurred_at FROM cashbook
+        """SELECT direction, amount, method, reference, category, occurred_at, receipt_no FROM cashbook
            WHERE business_id=? AND source=? AND source_id=? ORDER BY occurred_at, id""",
         (biz, source, source_id),
     )
@@ -11072,8 +11104,9 @@ def entries_where(biz, f):
     for word in f["q"].lower().split():
         like = f"%{word}%"
         where += """ AND (LOWER(COALESCE(c.party, '')) LIKE ? OR LOWER(COALESCE(c.description, '')) LIKE ?
-                          OR LOWER(COALESCE(c.reference, '')) LIKE ? OR LOWER(COALESCE(c.recorded_by, '')) LIKE ?)"""
-        params += [like] * 4
+                          OR LOWER(COALESCE(c.reference, '')) LIKE ? OR LOWER(COALESCE(c.recorded_by, '')) LIKE ?
+                          OR LOWER(COALESCE(c.receipt_no, '')) LIKE ?)"""
+        params += [like] * 5
     return "c.business_id=?" + where, [biz] + params
 
 
@@ -11097,7 +11130,7 @@ def account_entries(db, biz, f, limit):
     where, params = entries_where(biz, f)
     rows = db.all(
         f"""SELECT c.id, c.direction, c.amount, c.method, c.reference, c.category, c.party, c.description, c.source, c.source_id,
-                   c.occurred_at, c.recorded_by, sp.supplier_id
+                   c.occurred_at, c.recorded_by, sp.supplier_id, c.receipt_no
             FROM cashbook c LEFT JOIN supplier_payments sp ON c.source = 'supplier_payment' AND sp.id = c.source_id
             WHERE {where} ORDER BY c.occurred_at DESC, c.id DESC LIMIT ?""",
         params + [limit],

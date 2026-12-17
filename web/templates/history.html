@@ -13,7 +13,7 @@
 {% if waiting %}<p class="muted">Sales the customer did not take at the time, soonest collection first. Open one to mark it collected or move its day.</p>{% endif %}
 <form method="get" class="toolbar" id="history-filters">
     {% if waiting %}<input type="hidden" name="collect" value="waiting">{% endif %}
-    <input name="q" id="history-q" type="search" value="{{ q }}" placeholder="Search invoice number, customer, phone or product" aria-label="Search invoices">
+    <input name="q" id="history-q" type="search" value="{{ q }}" placeholder="Search invoice or receipt number, customer, phone or product" aria-label="Search invoices">
     <select name="period" id="history-period" aria-label="Date range">
         {% for value, label in periods %}<option value="{{ value }}" {{ 'selected' if value == period }}>{{ label }}</option>{% endfor %}
     </select>

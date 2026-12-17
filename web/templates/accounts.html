@@ -358,7 +358,7 @@
             <optgroup label="Money in">{% for key, label in money_in %}<option value="{{ key }}" {{ 'selected' if f.category == key }}>{{ label }}</option>{% endfor %}</optgroup>
             <optgroup label="Money out">{% for key, label in money_out %}<option value="{{ key }}" {{ 'selected' if f.category == key }}>{{ label }}</option>{% endfor %}</optgroup>
         </select>
-        <input type="search" name="q" id="entries-q" value="{{ f.q }}" placeholder="Search name, details or reference" aria-label="Search entries" autocomplete="off">
+        <input type="search" name="q" id="entries-q" value="{{ f.q }}" placeholder="Search name, details, reference or receipt number" aria-label="Search entries" autocomplete="off">
         <button class="btn primary">Filter</button>
         {% if list_filtered %}<a class="btn" href="{{ clear_url }}">Clear filters</a>{% endif %}
     </form>
@@ -369,7 +369,7 @@
     </p>
     <div class="table-wrap">
         <table class="entries">
-            <thead><tr><th>Date</th><th>Category</th><th>From / to</th><th>Details</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>By</th><th class="no-print"></th></tr></thead>
+            <thead><tr><th>Date</th><th>Category</th><th>From / to</th><th>Details</th><th>Method</th><th>Receipt / reference</th><th class="num">Amount</th><th>By</th><th class="no-print"></th></tr></thead>
             <tbody>
             {% for e in entries %}
                 {% set effect = e.amount if e.direction == 'in' else -e.amount %}
@@ -390,7 +390,7 @@
                         </form>
                         <span class="print-only">{{ e.method }}</span>
                         {% else %}{{ e.method }}{% endif %}</td>
-                    <td>{{ e.reference or '—' }}</td>
+                    <td>{% if e.receipt_no %}<strong>{{ e.receipt_no }}</strong>{% if e.reference %}<br>{% endif %}{% endif %}{{ e.reference or ('' if e.receipt_no else '—') }}</td>
                     <td class="num {{ 'ok' if effect > 0 else 'warn' }}">{{ effect|signed }}</td>
                     <td>{{ e.recorded_by }}</td>
                     <td class="num no-print">
