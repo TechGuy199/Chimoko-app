@@ -1723,3 +1723,6 @@ html.print-thermal-58 .thermal { width: 48mm; font-size: 10.5px; }
 
 /* Paper is white: the dark theme behind the page never reaches the printer (it would show in the page margins) */
 @media print { html { background: #ffffff !important; } }
+
+/* An invoice's item table always prints whole on the page: no scroll bar, columns wrap instead */
+@media print { .invoice-lines { overflow: visible; } .invoice-lines table { width: 100%; table-layout: auto; } .invoice-lines td, .invoice-lines th { white-space: normal; } }

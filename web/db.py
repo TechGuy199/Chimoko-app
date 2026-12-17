@@ -575,11 +575,24 @@ def init_schema():
         add_column(db, "businesses", "tpin", "TEXT")
         add_column(db, "businesses", "registered_name", "TEXT")
         add_column(db, "businesses", "address", "TEXT")
-        # Placid Seedlings' details from its ZRA TPIN registration certificate (issued 14 Oct 2026)
-        db.execute(
-            "UPDATE businesses SET tpin=?, registered_name=?, address=? WHERE tpin IS NULL AND LOWER(name) LIKE ?",
-            ("2989702990", "Placid Enterprise Limited", "7109/M Mumbwa Road, Lusaka West, Lusaka, Lusaka Province", "%placid%"),
-        )
+        # Placid Seedlings' details from its ZRA TPIN registration certificate (issued 14 Oct 2026) and the client's marked-up
+        # invoice (Dec 2026): filled in once (zra_filled), only where the field is empty, still says NULL, or holds this fill's own
+        # first wording, so anything typed in Settings stays as it is.
+        add_column(db, "businesses", "zra_filled", "INTEGER")
+        for b in db.all("SELECT id, name, subtitle, contact, tpin, registered_name, address FROM businesses WHERE zra_filled IS NULL AND LOWER(name) LIKE ?", ("%placid%",)):
+            unset = lambda v, *old: (v or "").strip().upper() in ("", "NULL", "NONE") or (v or "").strip() in old
+            db.execute(
+                "UPDATE businesses SET name=?, subtitle=?, contact=?, tpin=?, registered_name=?, address=?, zra_filled=1 WHERE id=?",
+                (
+                    "Placid Seedlings" if (b["name"] or "").strip() == "Placid Seedlings Ltd" else b["name"],
+                    "" if unset(b["subtitle"]) else b["subtitle"],
+                    "Phone: +260977882025, +260971498966" if unset(b["contact"]) else b["contact"],
+                    "2989702990" if unset(b["tpin"]) else b["tpin"],
+                    "Placid Enterprise Ltd" if unset(b["registered_name"], "Placid Enterprise Limited") else b["registered_name"],
+                    "7109/M Mumbwa Road, Lusaka West, Chilanga" if unset(b["address"], "7109/M Mumbwa Road, Lusaka West, Lusaka, Lusaka Province") else b["address"],
+                    b["id"],
+                ),
+            )
         # A cancelled invoice is kept (unlike a deleted one): it stays visible with its original amounts, but its
         # balance owed is zeroed and it is left out of revenue, receivables and reports.
         add_column(db, "invoices", "cancelled_at", "TEXT")

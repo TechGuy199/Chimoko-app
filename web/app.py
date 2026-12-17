@@ -257,22 +257,33 @@ def load_user_and_check_csrf():
             flash("Your 24-hour demo has ended. The demo company, its sample data and its login have been deleted.", "notice")
 
 
+def business_field(user, key):
+    """A business detail as text; empty, or the word NULL left by an older import, counts as not set."""
+    value = " ".join(str(user.get(key) or "").split())
+    return "" if value.upper() in ("NULL", "NONE") else value
+
+
+@app.template_global()
+def business_title(user):
+    """The name at the top of invoices, receipts and statements: "Placid Enterprise Ltd t/a Placid Seedlings" when the
+    registered company name differs from the name it trades as, otherwise just the name."""
+    name, registered = business_field(user, "business_name"), business_field(user, "registered_name")
+    return f"{registered} t/a {name}" if registered and norm(registered) != norm(name) else name
+
+
 @app.template_global()
 def business_lines(user):
-    """The lines under the business name on invoices, receipts, statements and PDFs: the registered company name,
-    the subtitle, the TPIN, the physical address and the contact line. Each is left out when empty or already said."""
-    name = user["business_name"] or ""
-    subtitle, contact = (user["subtitle"] or "").strip(), (user["contact"] or "").strip()
-    registered, tpin, address = ((user.get("registered_name") or "").strip(), (user.get("tpin") or "").strip(), (user.get("address") or "").strip())
+    """The lines under the name on invoices, receipts, statements and PDFs: the subtitle, the TPIN, the physical address
+    and the contact line. Each is left out when empty or already said."""
+    subtitle, contact = business_field(user, "subtitle"), business_field(user, "contact")
+    tpin, address = business_field(user, "tpin"), business_field(user, "address")
     lines = []
-    if registered and norm(registered) != norm(name):
-        lines.append(registered)
     if subtitle:
         lines.append(subtitle)
     if tpin and tpin not in subtitle:
         lines.append(f"TPIN: {tpin}")
-    if address and norm(address) != norm(contact):
-        lines.append(address)
+    if address and norm(address) not in norm(contact):
+        lines.append(f"Address: {address}")
     if contact:
         lines.append(contact)
     return lines
@@ -544,6 +555,13 @@ def money_precise(value):
     """Per-seed costs are tiny (ZMW 0.0625), so they are shown to four decimals instead of two."""
     user = g.get("user")
     return f"{user['currency'] if user else ''}{float(value or 0):,.4f}"
+
+
+@app.template_filter("amount")
+def amount_only(value):
+    """An amount without the currency, for the price columns of an invoice: 0.70, 1,250.00."""
+    amount = float(value or 0)
+    return f"{0.0 if abs(amount) < 0.005 else amount:,.2f}"
 
 
 @app.template_filter("money")
@@ -1963,7 +1981,7 @@ def delivery_list_pdf_bytes(d, day, layout):
         ]))
 
     def header(subtitle):
-        out = [Paragraph(escape(g.user["business_name"]), title)]
+        out = [Paragraph(escape(business_title(g.user)), title)]
         for extra in business_lines(g.user):
             out.append(Paragraph(escape(extra), centre))
         return out + [Spacer(1, 4), Paragraph(f"<b>{escape(subtitle)}</b>", centre), Spacer(1, 8)]
@@ -6029,7 +6047,7 @@ def delivery_pdf(customer, d):
     heading = ParagraphStyle("heading", parent=base["Heading4"], fontSize=10, spaceBefore=8, spaceAfter=3)
     grey, line = colors.HexColor("#eeeeee"), colors.HexColor("#bbbbbb")
 
-    story = [Paragraph(escape(g.user["business_name"]), title)]
+    story = [Paragraph(escape(business_title(g.user)), title)]
     for extra in business_lines(g.user):
         story.append(Paragraph(escape(extra), centre))
     story += [Spacer(1, 4), Paragraph("<b>DELIVERY NOTE</b>", centre), Spacer(1, 8)]
@@ -6122,7 +6140,7 @@ def statement_pdf(customer, data):
         return Table(rows, colWidths=[w * mm for w in widths], repeatRows=1, style=TableStyle(style))
 
     summary = data["summary"]
-    story = [Paragraph(escape(g.user["business_name"]), title)]
+    story = [Paragraph(escape(business_title(g.user)), title)]
     for extra in business_lines(g.user):
         story.append(Paragraph(escape(extra), centre))
     story += [
@@ -7150,7 +7168,7 @@ def supplier_pdf(supplier, data):
         return Table(rows, colWidths=[w * mm for w in widths], repeatRows=1, style=TableStyle(style))
 
     summary, period = data["summary"], data["period"]
-    story = [Paragraph(escape(g.user["business_name"]), title)]
+    story = [Paragraph(escape(business_title(g.user)), title)]
     for extra in business_lines(g.user):
         story.append(Paragraph(escape(extra), centre))
     covering = f"{period['start'] or 'the start'} to {period['end'] or 'today'}" if period["on"] else "all dates"
@@ -11710,7 +11728,7 @@ def standing_pdf_bytes(s, period):
             style += [("FONTNAME", (0, r), (-1, r), "Helvetica-Bold"), ("LINEABOVE", (0, r), (-1, r), 0.8, colors.black)]
         return Table(rows, colWidths=[w * mm for w in widths], style=TableStyle(style))
 
-    story = [Paragraph(escape(g.user["business_name"]), title)]
+    story = [Paragraph(escape(business_title(g.user)), title)]
     for extra in business_lines(g.user):
         story.append(Paragraph(escape(extra), centre))
     story += [Spacer(1, 4), Paragraph("<b>FINANCIAL STANDING</b>", centre), Paragraph(escape(f"As at {s['as_of']}"), centre), Spacer(1, 6)]

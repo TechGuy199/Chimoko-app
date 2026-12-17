@@ -83,7 +83,7 @@
 
 <article class="invoice">
     <header>
-        <h1>{{ user.business_name }}</h1>
+        <h1>{{ business_title(user) }}</h1>
         {% for line in business_lines(user) %}<p>{{ line }}</p>{% endfor %}
         <p class="doc-type">{{ 'Internal Farm Use Issue Note' if inv.kind == 'FARM_USE' else 'Official Sales Invoice' }}</p>
     </header>
@@ -105,7 +105,7 @@
         {% endif %}
     </dl>
 
-    <div class="table-wrap">
+    <div class="table-wrap invoice-lines">
     <table>
         <thead><tr><th>Code</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th>{% if inv.discount %}<th class="num">Discount</th>{% endif %}<th class="num">Total</th></tr></thead>
         <tbody>
@@ -114,9 +114,9 @@
                 <td>{{ line.item_code }}</td>
                 <td>{{ sold_link(line.item_code, line.item_name) }}</td>
                 <td class="num">{{ line.qty }}</td>
-                <td class="num">{{ line.unit_price|money }}</td>
-                {% if inv.discount %}<td class="num">{{ ('− ' ~ (line.discount|money)) if line.discount else '' }}</td>{% endif %}
-                <td class="num">{{ line.line_total|money }}</td>
+                <td class="num">{{ line.unit_price|amount }}</td>
+                {% if inv.discount %}<td class="num">{{ ('− ' ~ (line.discount|amount)) if line.discount else '' }}</td>{% endif %}
+                <td class="num">{{ line.line_total|amount }}</td>
             </tr>
         {% endfor %}
         </tbody>
@@ -146,7 +146,7 @@
    Only printed, never shown on screen (print.js). #}
 <article class="thermal" data-thermal aria-hidden="true">
     <div class="t-center">
-        <h1>{{ user.business_name }}</h1>
+        <h1>{{ business_title(user) }}</h1>
         {% for line in business_lines(user) %}<p>{{ line }}</p>{% endfor %}
         <p class="t-strong">{{ 'FARM USE ISSUE NOTE' if inv.kind == 'FARM_USE' else 'RECEIPT' }}</p>
     </div>
@@ -161,7 +161,7 @@
     {% for line in lines %}
     <div class="t-item">
         <p>{{ line.item_name }}</p>
-        <p class="t-row"><span>{{ line.qty }} x {{ line.unit_price|money }}</span><span>{{ (line.qty * line.unit_price)|money }}</span></p>
+        <p class="t-row"><span>{{ line.qty }} x {{ line.unit_price|amount }}</span><span>{{ (line.qty * line.unit_price)|amount }}</span></p>
         {% if line.discount %}<p class="t-row t-sub"><span>Discount</span><span>- {{ line.discount|money }}</span></p>{% endif %}
     </div>
     {% endfor %}
