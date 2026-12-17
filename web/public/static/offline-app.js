@@ -186,7 +186,7 @@
         paintPayment();
         // How the customer gets the goods, as on the online POS: now, collected on a later day, or delivered on a day
         const handover = field("Handover", el("select"));
-        [["now", "Taken now"], ["later", "Collected on a later day"], ["deliver", "Delivered on a day"]].forEach(function (h) {
+        [["now", "Collection now"], ["later", "To collect (on a later day)"], ["deliver", "For delivery (on a day)"]].forEach(function (h) {
             const o = el("option", "", h[1]); o.value = h[0]; handover.appendChild(o);
         });
         const handDay = field("Day", el("input"));

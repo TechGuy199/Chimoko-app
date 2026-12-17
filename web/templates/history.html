@@ -53,7 +53,7 @@
     <div class="table-wrap">
         <table>
             <thead>
-                <tr><th class="pick-cell"><span class="sr-only">Tick</span></th><th>Invoice no</th><th>Date / time</th><th>Customer</th><th>Phone</th><th>Type</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th>Collection / delivery</th><th></th></tr>
+                <tr><th class="pick-cell"><span class="sr-only">Tick</span></th><th>Invoice no</th><th>Date / time</th><th>Customer</th><th>Phone</th><th>Type</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th>Collection</th><th></th></tr>
             </thead>
             <tbody>
             {% for i in invoices %}
@@ -69,8 +69,9 @@
                     <td class="num {{ 'warn' if i.balance_due > 0 }}">{{ i.balance_due|money }}</td>
                     <td>{% if i.payment_status == 'Cancelled' %}<span class="muted">Cancelled</span>{% else %}{{ i.payment_status }}{% endif %}</td>
                     <td>{% if i.payment_status != 'Cancelled' %}
-                        {% if i.deliver_on %}{% if i.delivered_at %}<span class="ok">Delivered</span>{% else %}<a href="{{ url_for('delivery_list', day=i.deliver_on) }}"><strong class="{{ 'warn' if i.deliver_on < today else 'gold' }}">Deliver {{ i.deliver_on }}</strong></a>{% endif %}{% endif %}
-                        {% if i.collect_on %}{% if i.collected_at %}<span class="ok">Collected</span>{% else %}<strong class="{{ 'warn' if i.collect_on < today else 'gold' }}">{{ i.collect_on }}</strong>{% endif %}{% endif %}
+                        {% if i.deliver_on %}{% if i.delivered_at %}<span class="ok">Delivered</span>{% else %}<a href="{{ url_for('delivery_list', day=i.deliver_on) }}"><strong class="{{ 'warn' if i.deliver_on < today else 'gold' }}">For delivery {{ i.deliver_on }}</strong></a>{% endif %}{% endif %}
+                        {% if i.collect_on %}{% if i.collected_at %}<span class="ok">Collected</span>{% else %}<strong class="{{ 'warn' if i.collect_on < today else 'gold' }}">To collect {{ i.collect_on }}</strong>{% endif %}{% endif %}
+                        {% if not i.deliver_on and not i.collect_on and i.kind != 'FARM_USE' %}<span class="muted">Collection now</span>{% endif %}
                         {% endif %}</td>
                     <td class="num"><a class="btn small" href="{{ url_for('invoice', invoice_id=i.id) }}">View</a></td>
                 </tr>

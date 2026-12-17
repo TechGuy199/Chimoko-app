@@ -11,9 +11,10 @@
             const option = select.options[select.selectedIndex];
             const label = option && option.dataset.referenceLabel ? option.dataset.referenceLabel : "Reference number";
             if (text) text.textContent = label;
-            reference.placeholder = select.value ? label : "";
             // Browsers enforce it where the form is not otherwise optional; the server checks it again
             reference.required = select.dataset.requireReference !== undefined && !!select.value;
+            // Elsewhere (sales, customer payments) it can be left empty, an Airtel transaction ID included, and the box says so
+            reference.placeholder = select.value ? label + (reference.required ? "" : " (optional)") : "";
         }
         select.addEventListener("change", update);
         update();

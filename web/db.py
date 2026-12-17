@@ -593,6 +593,17 @@ def init_schema():
                     b["id"],
                 ),
             )
+        # Placid's two kinds of seedling tray and what a worker is paid for planting one (client's notes, Dec 2026; Mark confirmed the
+        # pay is per tray planted): Big, 242 holes, K1.70; Small, 128 holes, K0.85. Added once (trays_filled), and only a kind whose
+        # hole count is not set up yet, so a kind already made in HR Settings keeps its own name and pay.
+        add_column(db, "businesses", "trays_filled", "INTEGER")
+        for b in db.all("SELECT id FROM businesses WHERE trays_filled IS NULL AND LOWER(name) LIKE ?", ("%placid%",)):
+            have = {t["holes"] for t in db.all("SELECT holes FROM tray_types WHERE business_id=? AND active=1", (b["id"],))}
+            for name, holes, rate in (("Big tray", 242, 1.70), ("Small tray", 128, 0.85)):
+                if holes not in have:
+                    db.execute("INSERT INTO tray_types (business_id, name, holes, rate, active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+                               (b["id"], name, holes, rate, time.strftime("%Y-%m-%d %H:%M:%S")))
+            db.execute("UPDATE businesses SET trays_filled=1 WHERE id=?", (b["id"],))
         # A cancelled invoice is kept (unlike a deleted one): it stays visible with its original amounts, but its
         # balance owed is zeroed and it is left out of revenue, receivables and reports.
         add_column(db, "invoices", "cancelled_at", "TEXT")

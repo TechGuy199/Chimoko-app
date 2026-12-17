@@ -29,7 +29,7 @@
                     <td class="num c-actions"><a class="btn small primary" href="{{ url_for('delivery_list', day=d.day) }}">Delivery list</a></td>
                 </tr>
             {% else %}
-                <tr><td colspan="6" class="muted center">Nothing is waiting to be delivered. Choose "We deliver" with a day when completing a sale on the POS.</td></tr>
+                <tr><td colspan="6" class="muted center">Nothing is waiting to be delivered. Choose "For delivery" with a day when completing a sale on the POS.</td></tr>
             {% endfor %}
             </tbody>
         </table>

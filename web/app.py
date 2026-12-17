@@ -2268,7 +2268,10 @@ def chosen_department(db, biz):
     return dept if dept in department_names(db, biz) else "General"
 
 
-INV_PARAMS = ("category", "department", "view", "q", "period", "from", "to", "use")
+INV_PARAMS = ("category", "department", "view", "q", "period", "from", "to", "use", "sort")
+
+# How the inventory lists its items: the order they were first bought, as on Procurements, or by name
+INVENTORY_SORTS = (("bought", "Same order as Procurements"), ("name", "A to Z"))
 
 
 def inv_link(endpoint, **changes):
@@ -2328,6 +2331,14 @@ def cost_measure(subset):
 def inventory():
     db, biz = get_db(), g.user["business_id"]
     everything = db.all(f"SELECT {ITEM_COLUMNS} FROM products WHERE business_id=? ORDER BY name", (biz,))
+    # By default items come in the order they were first bought, the same order as the Procurements list (date, then
+    # invoice number). An item never bought through a purchase comes after them, by name.
+    sort = request.args.get("sort", "") if request.args.get("sort", "") in dict(INVENTORY_SORTS) else "bought"
+    if sort == "bought":
+        first = {}
+        for r in db.all(f"SELECT item_code FROM procurements WHERE business_id=? AND COALESCE(in_inventory, 1) = 1 AND COALESCE(item_code, '') <> '' ORDER BY {purchase_order()}", (biz,)):
+            first.setdefault(r["item_code"], len(first))
+        everything.sort(key=lambda i: (first.get(i["item_code"], len(first)), (i["name"] or "").lower()))
     # What each item has on the POS, so an item bought for sale does not look out of stock here. An item's level is low
     # by what it is for: one that is only for sale is judged by its POS stock, everything else by what is in inventory.
     on_pos = {r["item_code"]: r["quantity"] for r in db.all("SELECT item_code, quantity FROM pos_products WHERE business_id=?", (biz,))}
@@ -2363,7 +2374,8 @@ def inventory():
     categories = [group for _, group in sorted(by_category.items())]
 
     return render_template(
-        "inventory.html", items=items, categories=categories, view="list" if request.args.get("view") == "list" else "category",
+        "inventory.html", items=items, categories=categories, view="category" if request.args.get("view") == "category" else "list",
+        sort=sort, sorts=INVENTORY_SORTS,
         facet=facet, search=search, has_items=bool(everything), mode="stock", use=use, uses=uses, all_uses=all_uses, purposes=ITEM_PURPOSES,
     )
 
@@ -6744,11 +6756,13 @@ def link_existing_customers():
 # hand, the bank, the Airtel Money and MTN Money wallets), except Other.
 PAYMENT_METHODS = (
     ("Cash", "Receipt number"), ("Bank transfer", "Transaction reference"), ("Airtel Money", "Transaction ID"), ("MTN Money", "Transaction ID"),
-    ("Cheque", "Cheque number"), ("Card", "Card slip number"), ("Other", "Reference number"),
+    ("Card", "Card slip number"), ("Other", "Reference number"),
 )
 # Before the two wallets were told apart, mobile money was one method. Records that say so stay valid, but it is no longer offered.
 LEGACY_MOBILE = "Mobile money"
-METHOD_LABELS = dict(PAYMENT_METHODS + ((LEGACY_MOBILE, "Transaction ID"),))
+# Placid takes no cheques (client's notes, Dec 2026), so Cheque is no longer offered; a payment recorded by cheque before keeps it.
+LEGACY_CHEQUE = "Cheque"
+METHOD_LABELS = dict(PAYMENT_METHODS + ((LEGACY_MOBILE, "Transaction ID"), (LEGACY_CHEQUE, "Cheque number")))
 METHOD_NAMES = [method for method, _ in PAYMENT_METHODS]
 NOT_RECORDED = "Not recorded"
 METHOD_ALIASES = {
@@ -9089,6 +9103,9 @@ def read_trays_form(db, biz, paid=0.0):
         kind = kinds.get(kind_id)
         if kind_id and kind is None:
             return None, "Choose the kind of tray from the list for each row."
+        if kinds and kind is None:
+            # Once kinds are set up the kind of tray decides the pay, so every row says which, as on the planter's day form
+            return None, f"Choose the kind of tray for each row ({', '.join(t['name'] for t in kinds.values())}). It sets what the person is paid."
         if not amount and len(pairs) == 1 and typed:
             amount = str(typed)   # one person and the total typed: they planted all of it
         try:

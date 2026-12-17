@@ -95,13 +95,15 @@
         <dt>Served by</dt><dd>{{ inv.created_by }}</dd>
         <dt>{{ 'Recipient' if inv.kind == 'FARM_USE' else 'Customer' }}</dt><dd>{{ inv.customer_name }}</dd>
         <dt>Phone</dt><dd>{{ inv.customer_phone or '—' }}</dd>
+        {# Every sale says how the customer gets the goods: Collection now, To collect, or For delivery (client's notes, Dec 2026) #}
         {% if inv.deliver_on %}
-        <dt>Delivery</dt><dd>{% if inv.delivered_at %}Delivered {{ inv.delivered_at[:10] }}{% if inv.delivered_by %} <span class="no-print muted">(marked by {{ inv.delivered_by }})</span>{% endif %}
-            {% elif inv.payment_status == 'Cancelled' %}Was to be delivered on {{ inv.deliver_on }}{% else %}To be delivered on {{ inv.deliver_on }}{% endif %}</dd>
-        {% endif %}
-        {% if inv.collect_on %}
-        <dt>Collection</dt><dd>{% if inv.collected_at %}Collected {{ inv.collected_at[:10] }}{% if inv.collected_by %} <span class="no-print muted">(marked by {{ inv.collected_by }})</span>{% endif %}
-            {% elif inv.payment_status == 'Cancelled' %}Was to be collected on {{ inv.collect_on }}{% else %}To be collected on {{ inv.collect_on }}{% endif %}</dd>
+        <dt>Collection</dt><dd>For delivery: {% if inv.delivered_at %}delivered {{ inv.delivered_at[:10] }}{% if inv.delivered_by %} <span class="no-print muted">(marked by {{ inv.delivered_by }})</span>{% endif %}
+            {% elif inv.payment_status == 'Cancelled' %}was to be delivered on {{ inv.deliver_on }}{% else %}to be delivered on {{ inv.deliver_on }}{% endif %}</dd>
+        {% elif inv.collect_on %}
+        <dt>Collection</dt><dd>To collect: {% if inv.collected_at %}collected {{ inv.collected_at[:10] }}{% if inv.collected_by %} <span class="no-print muted">(marked by {{ inv.collected_by }})</span>{% endif %}
+            {% elif inv.payment_status == 'Cancelled' %}was to be collected on {{ inv.collect_on }}{% else %}to be collected on {{ inv.collect_on }}{% endif %}</dd>
+        {% elif inv.kind != 'FARM_USE' %}
+        <dt>Collection</dt><dd>Collection now</dd>
         {% endif %}
     </dl>
 
@@ -157,6 +159,7 @@
     <p class="t-row"><span>Served by</span><span>{{ inv.created_by }}</span></p>
     <p class="t-row"><span>{{ 'To' if inv.kind == 'FARM_USE' else 'Customer' }}</span><span>{{ inv.customer_name }}</span></p>
     {% if inv.customer_phone %}<p class="t-row"><span>Phone</span><span>{{ inv.customer_phone }}</span></p>{% endif %}
+    {% if inv.kind != 'FARM_USE' %}<p class="t-row"><span>Collection</span><span>{% if inv.deliver_on %}For delivery {{ inv.deliver_on }}{% elif inv.collect_on %}To collect {{ inv.collect_on }}{% else %}Collection now{% endif %}</span></p>{% endif %}
     <hr class="t-rule">
     {% for line in lines %}
     <div class="t-item">

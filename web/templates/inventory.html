@@ -41,7 +41,7 @@
         {% if i.purpose %}<span class="chip {{ {'farm': 'info', 'sale': 'ok', 'both': 'gold'}[i.purpose] }}">{{ {'farm': 'Farm use', 'sale': 'For sale', 'both': 'Sale + farm'}[i.purpose] }}</span>{% endif %}
         {% if i.measured %}<small class="seed-note">{{ amount_words(i.measured.size) }} {{ i.measured.measure }} in a {{ pack_word(i) }}{% if i.measured.loose %} &middot; {{ amount_words(i.measured.loose) }} {{ i.measured.measure }} in an opened {{ pack_word(i) }}{% endif %} &middot; {{ amount_words(i.in_measure) }} {{ i.measured.measure }} in stock</small>{% endif %}
     </td>
-    {% if show_category %}<td>{{ i.category or '—' }}</td>{% endif %}
+    {% if show_category %}<td>{% if (i.category or '').strip().lower() in ('', 'general', 'uncategorised') %}<span class="muted">Not said yet</span>{% if can('procure') %} <a class="small" href="{{ url_for('item', item_id=i.id) }}">Say what it is</a>{% endif %}{% else %}{{ i.category }}{% endif %}</td>{% endif %}
     <td>{{ i.department }}</td>
     <td>{{ i.supplier_name or '—' }}</td>
     <td class="num {{ 'warn' if i.low }}">{{ i.quantity }}{% if i.unit %} <small class="unit">{{ i.unit }}</small>{% endif %}
@@ -59,11 +59,14 @@
             {% if facet.category or facet.department %}
             {{ facet.category or 'All categories' }}{% if facet.department %} &middot; {{ facet.department }}{% endif %}
             <span class="muted">({{ items|length }} item(s))</span>
-            {% else %}Company Inventory{% endif %}
+            {% else %}Product list{% endif %}
         </h2>
         <span class="segmented" role="group" aria-label="Inventory layout">
-            <a href="{{ inv_link('inventory', view='') }}" class="{{ 'active' if view == 'category' }}">By category</a>
-            <a href="{{ inv_link('inventory', view='list') }}" class="{{ 'active' if view == 'list' }}">Single list</a>
+            <a href="{{ inv_link('inventory', view='') }}" class="{{ 'active' if view == 'list' }}">Product list</a>
+            <a href="{{ inv_link('inventory', view='category') }}" class="{{ 'active' if view == 'category' }}">By category</a>
+        </span>
+        <span class="segmented" role="group" aria-label="Inventory order">
+            {% for key, label in sorts %}<a href="{{ inv_link('inventory', sort='' if key == 'bought' else key) }}" class="{{ 'active' if sort == key }}">{{ label }}</a>{% endfor %}
         </span>
     </div>
 
@@ -81,7 +84,7 @@
         <div class="table-wrap">
             <table>
                 <thead>
-                    <tr><th>Code</th><th>Name</th><th>Dept</th><th>Supplier</th><th class="num">Qty</th><th class="num">Unit cost</th><th class="num">Sell price</th><th>Expiry</th><th></th></tr>
+                    <tr><th>Code</th><th>Product</th><th>Dept</th><th>Supplier</th><th class="num">Qty</th><th class="num">Unit cost</th><th class="num">Sell price</th><th>Expiry</th><th></th></tr>
                 </thead>
                 <tbody>
                 {% for i in c.entries %}{{ item_row(i, false) }}{% endfor %}
@@ -94,7 +97,7 @@
     <div class="table-wrap">
         <table>
             <thead>
-                <tr><th>Code</th><th>Name</th><th>Category</th><th>Dept</th><th>Supplier</th><th class="num">Qty</th><th class="num">Unit cost</th><th class="num">Sell price</th><th>Expiry</th><th></th></tr>
+                <tr><th>Code</th><th>Product</th><th>What it is</th><th>Dept</th><th>Supplier</th><th class="num">Qty</th><th class="num">Unit cost</th><th class="num">Sell price</th><th>Expiry</th><th></th></tr>
             </thead>
             <tbody>
             {% for i in items %}{{ item_row(i, true) }}{% endfor %}

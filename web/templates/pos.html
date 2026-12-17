@@ -139,10 +139,10 @@
                 <label><span data-reference-text>Reference number</span> (optional) <input name="payment_reference" id="pay-reference" maxlength="60" data-reference autocomplete="off"></label>
             </div>
             <fieldset class="collection">
-                <legend>How the customer gets the goods</legend>
-                <label class="check"><input type="radio" name="collection" value="now" checked> The customer takes the goods now</label>
-                <label class="check"><input type="radio" name="collection" value="later"> Collected on another day</label>
-                <label class="check"><input type="radio" name="collection" value="deliver"> We deliver</label>
+                <legend>Collection</legend>
+                <label class="check"><input type="radio" name="collection" value="now" checked> Collection now <small class="muted">(the customer takes the goods now)</small></label>
+                <label class="check"><input type="radio" name="collection" value="later"> To collect <small class="muted">(on another day)</small></label>
+                <label class="check"><input type="radio" name="collection" value="deliver"> For delivery <small class="muted">(we deliver)</small></label>
                 <label id="collect-day-row" hidden>Collection day <input type="date" name="collect_on" id="collect-on" min="{{ tomorrow }}" disabled></label>
                 <small class="muted" id="collect-day-hint" hidden>Everyone gets a reminder the day before, and the sale is listed under To be collected until it is marked collected.</small>
                 <label id="deliver-day-row" hidden>Delivery day <input type="date" name="deliver_on" id="deliver-on" min="{{ today }}" disabled></label>
