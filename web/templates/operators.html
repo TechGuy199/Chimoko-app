@@ -29,11 +29,18 @@
         <input name="password" type="password" minlength="8" autocomplete="new-password" {{ 'required' if not op }}>
     </label>
     {% if op %}<p class="muted hint">Use this if {{ op.username }} forgot their password. They are not told the old one; give them the new one directly.</p>{% endif %}
+    <fieldset class="purpose-box">
+        <legend>Role</legend>
+        <label class="check"><input type="radio" name="role" value="data_entry" {{ 'checked' if op and op.role == 'data_entry' }}> <span><strong>Data entry</strong><br><small class="muted">Adds sales, purchases, stock and planting records, and can delete what they entered the same day. Sees only what they entered today.</small></span></label>
+        <label class="check"><input type="radio" name="role" value="sales" {{ 'checked' if op and op.role == 'sales' }}> <span><strong>Sales</strong><br><small class="muted">Makes sales on the POS and takes payments on them. Sees only the sales they made today.</small></span></label>
+        <label class="check"><input type="radio" name="role" value="operator" {{ 'checked' if not op or op.role == 'operator' }}> <span><strong>Staff</strong><br><small class="muted">Sees the whole app; what they can change is ticked below.</small></span></label>
+    </fieldset>
+    <p class="muted hint">The boxes below count only for Staff.</p>
     <label class="check"><input type="checkbox" name="can_sell" {{ 'checked' if not op or op.can_sell }}> Can process sales (POS)</label>
     <label class="check"><input type="checkbox" name="can_procure" {{ 'checked' if not op or op.can_procure }}> Can log purchases / edit inventory</label>
     <label class="check"><input type="checkbox" name="can_transfer" {{ 'checked' if not op or op.can_transfer }}> Can transfer stock &amp; farm use</label>
     <label class="check"><input type="checkbox" name="can_delete" {{ 'checked' if op and op.can_delete }}> Can delete inventory items</label>
-    <button class="btn success wide">{{ 'Save Changes' if op else 'Create Operator' }}</button>
+    <button class="btn success wide">{{ 'Save Changes' if op else 'Create Login' }}</button>
     {% if op %}
         {% if in_dialog %}<p class="center"><button type="button" class="btn ghost" data-modal-close>Cancel</button></p>
         {% else %}<p class="center"><a href="{{ url_for('operators') }}">Cancel</a></p>{% endif %}
@@ -80,14 +87,15 @@
 
 <div class="split spaced">
     <section class="card grow">
-        <h2>Operator Accounts</h2>
+        <h2>Staff Accounts (Data entry, Sales, Staff)</h2>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Username</th><th>Sales</th><th>Purchases</th><th>Transfers</th><th>Delete items</th><th></th></tr></thead>
+                <thead><tr><th>Username</th><th>Role</th><th>Sales</th><th>Purchases</th><th>Transfers</th><th>Delete items</th><th></th></tr></thead>
                 <tbody>
                 {% for op in operators %}
                     <tr>
                         <td>{{ op.username }}</td>
+                        <td>{{ role_labels.get(op.role, op.role) }}</td>
                         <td>{{ 'Yes' if op.can_sell else 'No' }}</td>
                         <td>{{ 'Yes' if op.can_procure else 'No' }}</td>
                         <td>{{ 'Yes' if op.can_transfer else 'No' }}</td>

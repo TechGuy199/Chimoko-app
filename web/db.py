@@ -623,6 +623,12 @@ def init_schema():
             if rows:
                 db.many("UPDATE cashbook SET receipt_no=? WHERE id=?", [(receipt_label(start + n), r["id"]) for n, r in enumerate(rows, 1)])
             db.execute("UPDATE businesses SET receipt_seq=? WHERE id=?", (start + len(rows), b["id"]))
+        # Who logged each purchase and when, so a Data entry login can see and take back only what they logged today. An Add to
+        # Inventory taken back the same day is marked on its stock adjustment (undone_by), which stays in the log.
+        add_column(db, "procurements", "entered_by", "TEXT")
+        add_column(db, "procurements", "entered_at", "TEXT")
+        add_column(db, "stock_adjustments", "undone_by", "TEXT")
+        add_column(db, "stock_adjustments", "undone_at", "TEXT")
         # What one pack of seed weighs, so seeds per gram can be worked out and filled in for the next purchase of the same product
         add_column(db, "products", "pack_grams", "DOUBLE PRECISION")
         add_column(db, "businesses", "trays_filled", "INTEGER")

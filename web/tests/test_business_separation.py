@@ -42,7 +42,7 @@ PARAM_TABLES = {
     "pos_id": "pos_products", "po_id": "preorders", "request_id": "permission_requests", "notification_id": "notifications",
     "payment_id": "supplier_payments", "category_id": "categories", "dept_id": "departments", "plot_id": "plots",
     "op_id": "users", "admin_id": "users", "action_id": "assistant_actions", "memory_id": "assistant_memory", "pref_id": "stock_preferences",
-    "cr_id": "customer_requests", "absence_id": "employee_absences", "scan_id": "receipt_scans",
+    "cr_id": "customer_requests", "absence_id": "employee_absences", "scan_id": "receipt_scans", "adjustment_id": "stock_adjustments",
 }
 # "entry_id" means a different table on different pages
 ENTRY_TABLES = {"assign_account_entry": "cashbook", "delete_account_entry": "cashbook", "delete_activity": "activities"}

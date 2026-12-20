@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Today's entries — {% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>Today's entries</h1>
+    <div class="head-actions">
+        {% if can('sell') %}<a class="btn primary" href="{{ url_for('pos') }}">Make a sale</a>{% endif %}
+        {% if can('procure') %}<a class="btn" href="{{ url_for('inventory_new') }}">Log a purchase</a>
+        <a class="btn" href="{{ url_for('inventory_add') }}">Add to Inventory</a>
+        <a class="btn" href="{{ url_for('planting_new') }}">New planting</a>{% endif %}
+    </div>
+</div>
+<p class="muted">Everything you entered today, {{ day }}.{% if today_only %} Your login shows nothing from earlier days.{% endif %}
+{% if can_take_back %} Something entered by mistake can be taken back today; after today only an admin can change it.{% endif %}</p>
+
+<section class="card block">
+    <h2>Sales <span class="muted">({{ sales|length }})</span></h2>
+    {% if sales %}
+    <div class="table-wrap"><table>
+        <thead><tr><th>Invoice</th><th>Time</th><th>Customer</th><th class="num">Total</th><th class="num">Paid</th><th>Status</th><th></th></tr></thead>
+        <tbody>{% for i in sales %}
+        <tr><td>{{ i.invoice_no }}</td><td>{{ i.created_at[11:16] }}</td><td>{{ i.customer_name }}</td><td class="num">{{ i.total|money }}</td>
+            <td class="num">{{ i.amount_paid|money }}</td><td>{{ i.payment_status }}</td>
+            <td class="num actions"><a class="btn small" href="{{ url_for('invoice', invoice_id=i.id) }}">View</a>
+            {% if can_take_back and i.payment_status != 'Cancelled' %}
+            <form method="post" action="{{ url_for('delete_invoice', invoice_id=i.id) }}" data-confirm="Take back sale {{ i.invoice_no }}? Its items go back into stock and its payment comes out of Accounts.">
+                {{ csrf_field() }}<input type="hidden" name="return_stock" value="1"><button class="btn danger small">Take back</button>
+            </form>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">No sales entered today.</p>{% endif %}
+</section>
+
+{% if can('procure') or purchases %}
+<section class="card block">
+    <h2>Purchases <span class="muted">({{ purchases|length }})</span></h2>
+    {% if purchases %}
+    <div class="table-wrap"><table>
+        <thead><tr><th>Code</th><th>Item</th><th>Supplier</th><th class="num">Qty</th><th class="num">Total cost</th><th></th></tr></thead>
+        <tbody>{% for p in purchases %}
+        <tr><td>{{ p.item_code or '—' }}</td><td>{{ p.name }}</td><td>{{ p.supplier_name or '—' }}</td><td class="num">{{ p.quantity }}</td><td class="num">{{ p.total_cost|money }}</td>
+            <td class="num">{% if can_take_back %}<form method="post" action="{{ url_for('delete_my_purchase', purchase_id=p.id) }}" data-confirm="Take back the purchase of {{ p.quantity }} x {{ p.name }}? Its stock and payment come off the books.">
+                {{ csrf_field() }}<button class="btn danger small">Take back</button></form>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">No purchases logged today.</p>{% endif %}
+</section>
+
+<section class="card block">
+    <h2>Stock added <span class="muted">({{ stock|length }})</span></h2>
+    {% if stock %}
+    <div class="table-wrap"><table>
+        <thead><tr><th>Code</th><th>Item</th><th class="num">Added</th><th>Where from</th><th></th></tr></thead>
+        <tbody>{% for a in stock %}
+        <tr><td>{{ a.item_code }}</td><td>{{ a.item_name }}</td><td class="num">{{ a.delta }}</td><td>{{ a.note }}</td>
+            <td class="num">{% if a.undone_by %}<span class="muted">Taken back</span>{% elif can_take_back %}<form method="post" action="{{ url_for('undo_inventory_add', adjustment_id=a.id) }}" data-confirm="Take back {{ a.delta }} x {{ a.item_name }}?">
+                {{ csrf_field() }}<button class="btn danger small">Take back</button></form>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">No stock added today.</p>{% endif %}
+</section>
+
+<section class="card block">
+    <h2>Planting records <span class="muted">({{ plantings|length }})</span></h2>
+    {% if plantings %}
+    <div class="table-wrap"><table>
+        <thead><tr><th>Batch</th><th>Plant</th><th class="num">Seeds</th><th class="num">Seedlings expected</th><th></th></tr></thead>
+        <tbody>{% for p in plantings %}
+        <tr><td>{{ p.batch_no or '—' }}</td><td>{{ p.name }}</td><td class="num">{{ '{:,}'.format(p.seeds_planted) }}</td><td class="num">{{ '{:,}'.format(p.seedlings) }}</td>
+            <td class="num actions"><a class="btn small" href="{{ url_for('planting_detail', planting_id=p.id) }}">View</a>
+            {% if can_take_back %}<form method="post" action="{{ url_for('planting_delete', planting_id=p.id) }}" data-confirm="Delete the planting record for {{ p.name }}? Its seed goes back into inventory.">
+                {{ csrf_field() }}<button class="btn danger small">Take back</button></form>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">No planting records entered today.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

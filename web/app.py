@@ -257,6 +257,50 @@ def load_user_and_check_csrf():
             flash("Your 24-hour demo has ended. The demo company, its sample data and its login have been deleted.", "notice")
 
 
+# What a Data entry or Sales login may open. Anything else sends them to Today's entries, so nothing older is ever on their screen.
+TODAY_ALWAYS = {"static", "login", "logout", "appearance", "change_password", "pwa_manifest", "pwa_service_worker", "privacy", "terms", "my_entries"}
+TODAY_OPEN = {
+    "data_entry": {"pos", "checkout", "inventory_new", "procurement_new", "purchase", "inventory_add", "receipt_scan_page", "receipt_upload",
+                   "planting_new", "planting_create", "planter_day", "planter_save", "delete_my_purchase", "undo_inventory_add"},
+    "sales": {"pos", "checkout"},
+}
+# Pages about one record: open only when that record was entered today by the person asking
+TODAY_OWN = {
+    "data_entry": {"invoice": "invoice", "invoice_payment": "invoice", "delete_invoice": "invoice", "planting_detail": "planting",
+                   "planting_delete": "planting", "receipt_review": "scan", "receipt_save": "scan", "receipt_discard": "scan", "receipt_image": "scan"},
+    "sales": {"invoice": "invoice", "invoice_payment": "invoice"},
+}
+TODAY_RECORD_SQL = {
+    "invoice": ("SELECT created_by, created_at FROM invoices WHERE id=? AND business_id=?", "invoice_id"),
+    "planting": ("SELECT created_by, created_at FROM plantings WHERE id=? AND business_id=?", "planting_id"),
+    "scan": ("SELECT created_by, created_at FROM receipt_scans WHERE id=? AND business_id=?", "scan_id"),
+}
+
+
+def entered_today_by_me(row):
+    return bool(row) and row["created_by"] == g.user["username"] and (row["created_at"] or "")[:10] == today_str()
+
+
+@app.before_request
+def keep_today_roles_to_today():
+    user = g.get("user")
+    if not today_only(user) or request.endpoint in TODAY_ALWAYS or request.endpoint in TODAY_OPEN[user["role"]]:
+        return None
+    kind = TODAY_OWN[user["role"]].get(request.endpoint)
+    if kind:
+        sql, key = TODAY_RECORD_SQL[kind]
+        record_id = (request.view_args or {}).get(key)
+        if record_id is not None and entered_today_by_me(get_db().one(sql, (record_id, user["business_id"]))):
+            return None
+    if request.accept_mimetypes.best == "application/json" or request.is_json:
+        return {"error": "Your login shows only what you entered today."}, 403
+    if request.method == "GET" and request.endpoint not in ("pos", "overview") and not session.get("_flashes"):
+        flash("Your login shows only what you entered today. Here it is.", "notice")
+    elif request.method != "GET":
+        flash("Your login can't do that. It shows only what you entered today.", "error")
+    return redirect(url_for("my_entries"))
+
+
 def business_field(user, key):
     """A business detail as text; empty, or the word NULL left by an older import, counts as not set."""
     value = " ".join(str(user.get(key) or "").split())
@@ -305,13 +349,42 @@ def user_row(db, uid):
     )
 
 
+# Roles (Mark, Dec 2026). Admin sees and does everything. Staff is the older kind of login, with what it may do ticked by an admin.
+# Data entry and Sales only work in today: they see nothing entered before today, and nothing someone else entered. Data entry adds
+# records anywhere there is a form for them (sales, purchases, stock, planting) and may delete what they entered that same day;
+# Sales makes sales and takes payments on them.
+ROLE_LABELS = {"admin": "Admin", "operator": "Staff", "data_entry": "Data entry", "sales": "Sales"}
+TODAY_ROLES = ("data_entry", "sales")
+TODAY_ROLE_PERMISSIONS = {"data_entry": ("sell", "procure", "transfer"), "sales": ("sell",)}
+STAFF_ROLES = ("operator", "data_entry", "sales")
+
+
+def today_only(user=None):
+    user = user if user is not None else g.get("user")
+    return bool(user) and user["role"] in TODAY_ROLES
+
+
 def can(perm):
     user = g.get("user")
     if not user:
         return False
     if user["role"] == "admin":
         return True
+    if user["role"] in TODAY_ROLES:
+        return perm in TODAY_ROLE_PERMISSIONS[user["role"]]
     return perm in PERMISSIONS and bool(user["can_" + perm])
+
+
+def nav_ok(endpoint, admin_only):
+    """Whether a menu link shows for the person signed in: Data entry and Sales see only the pages open to them."""
+    user = g.get("user")
+    if not user:
+        return False
+    if user["role"] == "admin":
+        return True
+    if today_only(user):
+        return endpoint in TODAY_OPEN[user["role"]] or endpoint == "my_entries"
+    return not admin_only
 
 
 def home_page():
@@ -337,10 +410,10 @@ def need(perm):
 @app.context_processor
 def template_globals():
     return {
-        "csrf_field": csrf_field, "user": g.get("user"), "can": can, "look": appearance_of(g.get("user")), "themes": THEMES,
+        "csrf_field": csrf_field, "user": g.get("user"), "can": can, "today_only": today_only(), "role_labels": ROLE_LABELS, "nav_ok": nav_ok, "look": appearance_of(g.get("user")), "themes": THEMES,
         "theme_swatches": THEME_SWATCHES, "accents": ACCENTS, "accent_colours": ACCENT_COLOURS, "text_sizes": TEXT_SIZES,
         "fonts": FONTS, "font_files": FONT_FILES, "text_spacings": TEXT_SPACINGS, "dark_themes": DARK_THEMES,
-        "asset": asset, "site_name": site_name, "csrf_token": csrf_token, "inv_link": inv_link, "assistant_on": assistant.enabled_for(g.get("user")),
+        "asset": asset, "site_name": site_name, "csrf_token": csrf_token, "inv_link": inv_link, "assistant_on": assistant.enabled_for(g.get("user")) and not today_only(),
         "assistant_phrases": assistant.phrases_of(g.user) if g.get("user") else (assistant.DEFAULT_WAKE, assistant.DEFAULT_STOP),
         "brief_waiting": bool(g.get("user")) and assistant.brief_due(g.user),
         "reminders_waiting": bool(g.get("user")) and assistant.reminders_due(g.user),
@@ -2897,6 +2970,9 @@ def record_purchase(db, biz, p):
         ),
     )
     g.last_procurement_id = procurement_id   # a scanned receipt links the purchases it made to itself
+    if g.get("user"):
+        db.execute("UPDATE procurements SET entered_by=?, entered_at=? WHERE id=? AND business_id=?",
+                   (g.user["username"], now().strftime("%Y-%m-%d %H:%M:%S"), procurement_id, biz))
     if supplier_id and paid_now > 0.005:
         # What was paid when the purchase was logged is a payment to the supplier too, with its method and reference
         add_supplier_payment(
@@ -4102,6 +4178,9 @@ def delete_invoice(invoice_id):
             flash("That password is not correct. Nothing was deleted.", "error")
             return back
         approved_by = g.user["username"]
+    elif g.user["role"] == "data_entry" and entered_today_by_me(inv):
+        # Data entry may take back a sale they entered today (the gate already checked it is theirs and today's)
+        reason, approved_by = "Entered by mistake: deleted the same day by the person who entered it", g.user["username"]
     else:
         # The operator's own words are what was approved, so they are what gets recorded
         row = active_request(db, invoice_id, DELETE_INVOICE)
@@ -9891,8 +9970,12 @@ def planting_toggle_record(planting_id):
 
 
 @app.post("/planting/<int:planting_id>/delete")
-@need("admin")
+@need(None)
 def planting_delete(planting_id):
+    if g.user["role"] != "admin" and not (g.user["role"] == "data_entry" and entered_today_by_me(
+            get_db().one("SELECT created_by, created_at FROM plantings WHERE id=? AND business_id=?", (planting_id, g.user["business_id"])))):
+        flash("Your account does not have permission to do that. Ask an admin.", "error")
+        return redirect(home_page())
     db, biz = get_db(), g.user["business_id"]
     p = get_planting(db, planting_id)
     f = with_figures(db, biz, [p])[0]
@@ -13740,13 +13823,129 @@ def merge_departments():
     return back
 
 
+# --- TODAY'S ENTRIES ---
+# What the person signed in entered today: the only records a Data entry or Sales login ever sees. Data entry can take back
+# what they entered here, the same day; after today only an admin can change it.
+@app.get("/today")
+@need(None)
+def my_entries():
+    db, biz, me, day = get_db(), g.user["business_id"], g.user["username"], today_str()
+    like = day + "%"
+    sales = db.all(
+        """SELECT id, invoice_no, kind, customer_name, total, amount_paid, balance_due, payment_status, created_at FROM invoices
+           WHERE business_id=? AND created_by=? AND created_at LIKE ? ORDER BY id DESC""", (biz, me, like))
+    purchases = db.all(
+        """SELECT id, item_code, name, supplier_name, quantity, unit_cost, total_cost, COALESCE(in_inventory, 1) AS in_inventory, entered_at FROM procurements
+           WHERE business_id=? AND entered_by=? AND entered_at LIKE ? ORDER BY id DESC""", (biz, me, like))
+    plantings = db.all(
+        """SELECT id, name, batch_no, seeds_planted, seedlings, created_at FROM plantings
+           WHERE business_id=? AND created_by=? AND created_at LIKE ? ORDER BY id DESC""", (biz, me, like))
+    stock = db.all(
+        """SELECT id, item_code, item_name, delta, note, created_at, undone_by FROM stock_adjustments
+           WHERE business_id=? AND created_by=? AND created_at LIKE ? AND kind='inventory_add' ORDER BY id DESC""", (biz, me, like))
+    return render_template("my_entries.html", sales=sales, purchases=purchases, plantings=plantings, stock=stock, day=day,
+                           can_take_back=g.user["role"] in ("admin", "data_entry"))
+
+
+def my_today_purchase(db, purchase_id):
+    row = db.one(f"SELECT {PROCUREMENT_COLUMNS}, entered_by, entered_at FROM procurements WHERE id=? AND business_id=?", (purchase_id, g.user["business_id"]))
+    if row is None or row["entered_by"] != g.user["username"] or (row["entered_at"] or "")[:10] != today_str():
+        return None
+    return row
+
+
+@app.post("/today/purchases/<int:purchase_id>/delete")
+@need(None)
+def delete_my_purchase(purchase_id):
+    """Takes back a purchase logged today by the person asking: the stock it added comes off, the money it recorded as paid comes out of
+    Accounts and off the supplier's statement, and the purchase is gone. Refused once anything has happened to it since."""
+    db, biz = get_db(), g.user["business_id"]
+    back = redirect(url_for("my_entries"))
+    if g.user["role"] not in ("admin", "data_entry"):
+        flash("Your account does not have permission to do that. Ask an admin.", "error")
+        return back
+    p = my_today_purchase(db, purchase_id)
+    if p is None:
+        flash("Only a purchase you logged today can be taken back here.", "error")
+        return back
+    later = db.one("SELECT COUNT(*) AS n FROM payment_log WHERE business_id=? AND kind='purchase' AND ref_id=?", (biz, purchase_id))["n"]
+    payments = db.all("SELECT DISTINCT payment_id FROM supplier_payment_allocations WHERE business_id=? AND procurement_id=?", (biz, purchase_id))
+    shared = [r for r in payments if db.one(
+        "SELECT COUNT(*) AS n FROM supplier_payment_allocations WHERE business_id=? AND payment_id=? AND procurement_id<>?", (biz, r["payment_id"], purchase_id))["n"]]
+    if later or shared or p["receipt_id"]:
+        flash("This purchase has had payments or a scanned receipt added since it was logged, so an admin has to change it.", "error")
+        return back
+    sale_qty = p["sale_qty"] or 0
+    kept = (p["quantity"] or 0) - sale_qty
+    try:
+        if p["in_inventory"] and p["item_code"]:
+            item = db.one("SELECT id, quantity FROM products WHERE business_id=? AND item_code=?", (biz, p["item_code"]))
+            listed = db.one("SELECT id, quantity FROM pos_products WHERE business_id=? AND item_code=?", (biz, p["item_code"])) if sale_qty else None
+            if (kept and (item is None or item["quantity"] < kept)) or (sale_qty and (listed is None or listed["quantity"] < sale_qty)):
+                flash("Some of this stock has already been used or sold, so an admin has to change this purchase.", "error")
+                return back
+            if item and kept:
+                db.execute("UPDATE products SET quantity = quantity - ? WHERE id=?", (kept, item["id"]))
+            if listed and sale_qty:
+                db.execute("UPDATE pos_products SET quantity = quantity - ? WHERE id=?", (sale_qty, listed["id"]))
+            # An item this purchase brought in, with nothing else ever done with it, goes too
+            if item and not db.one("SELECT 1 AS x FROM procurements WHERE business_id=? AND item_code=? AND id<>?", (biz, p["item_code"], purchase_id)) \
+                    and not db.one("SELECT 1 AS x FROM invoice_items WHERE business_id=? AND item_code=?", (biz, p["item_code"])) \
+                    and not db.one("SELECT 1 AS x FROM plantings WHERE business_id=? AND seed_item_id=?", (biz, item["id"])) \
+                    and not db.one("SELECT 1 AS x FROM stock_adjustments WHERE business_id=? AND item_code=?", (biz, p["item_code"])):
+                db.execute("DELETE FROM products WHERE id=? AND quantity=0", (item["id"],))
+                db.execute("DELETE FROM pos_products WHERE business_id=? AND item_code=? AND quantity=0", (biz, p["item_code"]))
+        for r in payments:
+            db.execute("DELETE FROM cashbook WHERE business_id=? AND source='supplier_payment' AND source_id=?", (biz, r["payment_id"]))
+            db.execute("DELETE FROM supplier_payment_allocations WHERE business_id=? AND payment_id=?", (biz, r["payment_id"]))
+            db.execute("DELETE FROM supplier_payments WHERE business_id=? AND id=?", (biz, r["payment_id"]))
+        db.execute("DELETE FROM cashbook WHERE business_id=? AND source='purchase' AND source_id=?", (biz, purchase_id))
+        db.execute("DELETE FROM procurements WHERE id=? AND business_id=?", (purchase_id, biz))
+        db.commit()
+    except DB_ERRORS:
+        db.rollback()
+        flash("The purchase could not be taken back. Please try again.", "error")
+        return back
+    flash(f"Took back the purchase of {p['quantity']:,} x {p['name']}. Its stock and payment are off the books.", "ok")
+    return back
+
+
+@app.post("/today/stock/<int:adjustment_id>/undo")
+@need(None)
+def undo_inventory_add(adjustment_id):
+    """Takes back stock added on Add to Inventory today by the person asking, while that much is still in stock."""
+    db, biz = get_db(), g.user["business_id"]
+    back = redirect(url_for("my_entries"))
+    row = db.one("SELECT id, item_code, item_name, department, delta, product_id, created_by, created_at, undone_by FROM stock_adjustments WHERE id=? AND business_id=? AND kind='inventory_add'",
+                 (adjustment_id, biz))
+    if g.user["role"] not in ("admin", "data_entry") or not entered_today_by_me(row) or row["undone_by"]:
+        flash("Only stock you added today can be taken back here.", "error")
+        return back
+    item = db.one("SELECT id, quantity FROM products WHERE business_id=? AND item_code=?", (biz, row["item_code"]))
+    if item is None or item["quantity"] < row["delta"]:
+        flash("Some of this stock has already been used, so an admin has to change it.", "error")
+        return back
+    try:
+        db.execute("UPDATE products SET quantity = quantity - ? WHERE id=?", (row["delta"], item["id"]))
+        db.execute("UPDATE stock_adjustments SET undone_by=?, undone_at=? WHERE id=?", (g.user["username"], now().strftime("%Y-%m-%d %H:%M:%S"), row["id"]))
+        record_stock_adjustment(db, biz, "inventory_add_undone", row["item_code"], row["item_name"], row["department"], item["quantity"],
+                                item["quantity"] - row["delta"], "Taken back", "Added by mistake, taken back the same day", product_id=item["id"])
+        db.commit()
+    except DB_ERRORS:
+        db.rollback()
+        flash("The stock could not be taken back. Please try again.", "error")
+        return back
+    flash(f"Took back {row['delta']:,} x {row['item_name']}.", "ok")
+    return back
+
+
 # --- OPERATORS & ADMINS (ADMIN) ---
 @app.get("/operators")
 @need("admin")
 def operators():
     db, biz = get_db(), g.user["business_id"]
     rows = db.all(
-        "SELECT id, username, can_sell, can_procure, can_transfer, can_delete FROM users WHERE business_id=? AND role='operator' ORDER BY username",
+        "SELECT id, username, role, can_sell, can_procure, can_transfer, can_delete FROM users WHERE business_id=? AND role IN ('operator', 'data_entry', 'sales') ORDER BY username",
         (biz,),
     )
     editing = None
@@ -13771,6 +13970,7 @@ def save_operator():
     op_id = request.form.get("id", type=int)
     username, password = text("username"), request.form.get("password", "")
     flags = [1 if request.form.get("can_" + perm) else 0 for perm in PERMISSIONS]
+    role = text("role") if text("role") in STAFF_ROLES else "operator"
     back = redirect(url_for("operators", edit=op_id) if op_id else url_for("operators"))
 
     if not username:
@@ -13790,19 +13990,19 @@ def save_operator():
     try:
         if op_id:
             db.execute(
-                "UPDATE users SET username=?, can_sell=?, can_procure=?, can_transfer=?, can_delete=? WHERE id=? AND business_id=? AND role='operator'",
-                (username, *flags, op_id, biz),
+                "UPDATE users SET username=?, can_sell=?, can_procure=?, can_transfer=?, can_delete=?, role=? WHERE id=? AND business_id=? AND role IN ('operator', 'data_entry', 'sales')",
+                (username, *flags, role, op_id, biz),
             )
             if password:
                 db.execute(
-                    "UPDATE users SET password_hash=? WHERE id=? AND business_id=? AND role='operator'",
+                    "UPDATE users SET password_hash=? WHERE id=? AND business_id=? AND role IN ('operator', 'data_entry', 'sales')",
                     (generate_password_hash(password), op_id, biz),
                 )
         else:
             db.execute(
                 """INSERT INTO users (business_id, username, password_hash, role, can_sell, can_procure, can_transfer, can_delete)
-                   VALUES (?, ?, ?, 'operator', ?, ?, ?, ?)""",
-                (biz, username, generate_password_hash(password), *flags),
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (biz, username, generate_password_hash(password), role, *flags),
             )
         db.commit()
     except DB_ERRORS:
@@ -13810,7 +14010,7 @@ def save_operator():
         flash("The operator could not be saved. Please try again.", "error")
         return back
 
-    flash(f"Operator '{username}' saved.", "ok")
+    flash(f"{ROLE_LABELS[role]} login '{username}' saved.", "ok")
     return redirect(url_for("operators"))
 
 
@@ -13818,7 +14018,7 @@ def save_operator():
 @need("admin")
 def delete_operator(op_id):
     db = get_db()
-    db.execute("DELETE FROM users WHERE id=? AND business_id=? AND role='operator'", (op_id, g.user["business_id"]))
+    db.execute("DELETE FROM users WHERE id=? AND business_id=? AND role IN ('operator', 'data_entry', 'sales')", (op_id, g.user["business_id"]))
     assistant.forget(db, g.user["business_id"], op_id)
     db.commit()
     flash("Operator account deleted.", "ok")

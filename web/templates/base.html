@@ -38,6 +38,7 @@
 {% set nav = [
     ('Home', [
         ('Overview', 'overview', ['overview'], false, 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z'),
+        ("Today's entries", 'my_entries', ['my_entries'], false, 'M5 4h14v16H5zM9 9h6m-6 4h6m-6 4h3'),
     ]),
     ('Sell', [
         ('Sales & POS', 'pos', ['pos'], false, 'M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z'),
@@ -85,7 +86,7 @@
     <nav class="side-nav">
         {% for group, links in nav %}
         {% set shown = [] %}
-        {% for link in links if user.role == 'admin' or not link[3] %}{% set _ = shown.append(link) %}{% endfor %}
+        {% for link in links if nav_ok(link[1], link[3]) %}{% set _ = shown.append(link) %}{% endfor %}
         {% if shown %}
         <div class="side-group">
             <span class="side-heading">{{ group }}</span>
@@ -124,7 +125,7 @@
         <nav class="menu-panel menu-groups">
             {% for group, links in nav %}
             {% set shown = [] %}
-            {% for link in links if user.role == 'admin' or not link[3] %}{% set _ = shown.append(link) %}{% endfor %}
+            {% for link in links if nav_ok(link[1], link[3]) %}{% set _ = shown.append(link) %}{% endfor %}
             {% if shown %}
             <div class="menu-group">
                 <span class="menu-heading">{{ group }}</span>
