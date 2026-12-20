@@ -26,7 +26,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import xlsxwriter
 
 from db import (DB_ERRORS, NO_RECEIPT_PREFIX, receipt_label, IS_POSTGRES, Database, RestoreError, delete_business, export_business, init_schema, mark_startup_done, restore_business,
-                startup_done, startup_signature, wipe_all_data)
+                startup_done, startup_signature)
 import assistant
 import gdrive
 
@@ -14347,7 +14347,8 @@ def start_up():
         for repair in STARTUP_REPAIRS:
             repair()
         mark_startup_done(signature)
-    wipe_all_data(os.environ.get("WIPE_ALL_DATA"))
+    # The one-time wipe before handing the app to Placid (Dec 13) is done. The app no longer reads WIPE_ALL_DATA (Mark, Dec 20), so a
+    # changed or leftover setting on the server can never empty Placid's books.
     backfill_units()
 
 

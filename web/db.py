@@ -843,6 +843,7 @@ def mark_startup_done(signature):
 
 
 # --- Starting the site afresh ---
+# No longer called by the app (Dec 20): kept for the tests and in case a wipe is ever wanted again, by a deliberate code change.
 # Setting WIPE_ALL_DATA to a new word on the server empties every table once, at the next start, so the first company to set
 # up afterwards gets the site to itself (see signup_open in app.py). app_meta remembers the word, so later starts with the same
 # word leave the data alone. The ids carry on from where they were, so a browser still holding an old sign-in never lands in
