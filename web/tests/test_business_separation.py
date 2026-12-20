@@ -52,9 +52,9 @@ ENTRY_TABLES = {"assign_account_entry": "cashbook", "delete_account_entry": "cas
 QUERY_INVOICES = {"customer_delivery", "customer_delivery_pdf"}
 # Pages that find their records from the query alone: a delivery list (?invoice=... or ?day=...) and who bought a product (?code=...)
 QUERY_PAGES = {"delivery_list", "delivery_list_pdf", "item_sales", "item_sales_csv"}
-SKIP = {"static", "login", "logout", "setup", "pwa_manifest", "pwa_service_worker", "delete_my_login", "delete_my_business", "change_password"}
+SKIP = {"static", "login", "logout", "setup", "pwa_manifest", "pwa_service_worker", "delete_my_login", "change_password"}
 # Confirmation phrases, so the reset pages really run (for Beta) instead of stopping at the confirmation
-PHRASES = {"reset_app": A.RESET_PHRASE, "clear_inventory": A.CLEAR_INVENTORY_PHRASE}
+PHRASES = {}
 
 
 def csrf_of(client, path="/appearance"):
@@ -457,17 +457,14 @@ class BusinessSeparation(unittest.TestCase):
         finally:
             x.close()
 
-    def test_4_beta_deleting_its_business_leaves_alpha_alone(self):
+    def test_4_nothing_on_the_website_wipes_a_business(self):
+        """Deleting a whole business, resetting the app and clearing the inventory were taken off the website (Dec 2026)."""
         before = self.snapshot()
         client = register("Gamma Isolation Co", "gammaowner")
-        response = client.post("/account/delete-business", data={"csrf": csrf_of(client), "phrase": A.DELETE_BUSINESS_PHRASE, "password": PASSWORD})
-        self.assertEqual(response.headers.get("Location"), "/login")
-        self.assertEqual(self.snapshot(), before, "Deleting another business changed Alpha's records")
-        x = db.Database()
-        try:
-            self.assertIsNone(x.one("SELECT id FROM businesses WHERE name='Gamma Isolation Co'"))
-        finally:
-            x.close()
+        for path in ("/account/delete-business", "/settings/reset", "/inventory/clear"):
+            response = client.post(path, data={"csrf": csrf_of(client), "phrase": "x", "password": PASSWORD})
+            self.assertEqual(response.status_code, 404, path)
+        self.assertEqual(self.snapshot(), before, "Alpha's records changed")
 
 
 def guess_table(endpoint):

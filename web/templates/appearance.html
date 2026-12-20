@@ -37,17 +37,4 @@
     {% endif %}
 </section>
 
-{% if user.role == 'admin' %}
-<section class="card narrow-form block">
-    <h2>Delete This Business</h2>
-    <p class="muted">Deletes {{ user.business_name }} for good: every sale, purchase, customer, supplier, employee and record in it, and every login,
-        yours included. This cannot be undone, so make a backup first if you may want the records later.</p>
-    <form method="post" action="{{ url_for('delete_my_business') }}" data-confirm="Delete {{ user.business_name }} and everything in it for good?">
-        {{ csrf_field() }}
-        <label>Type {{ delete_phrase }} to confirm <input name="phrase" required autocomplete="off"></label>
-        <label>Your password <input name="password" type="password" required autocomplete="current-password"></label>
-        <button class="btn danger">Delete This Business</button>
-    </form>
-</section>
-{% endif %}
 {% endblock %}

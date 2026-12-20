@@ -533,13 +533,12 @@ def appearance():
             flash("Choose a theme and a transparency between 0 and 100.", "error")
         back_to_settings = request.form.get("back") == "settings" and g.user["role"] == "admin"
         return redirect(url_for("settings" if back_to_settings else "appearance"))
-    return render_template("appearance.html", last_admin=is_last_admin(get_db()), delete_phrase=DELETE_BUSINESS_PHRASE)
+    return render_template("appearance.html", last_admin=is_last_admin(get_db()))
 
 
 # --- DELETING AN ACCOUNT ---
 # Anyone can delete their own login, except the last admin of a business (it would be left with nobody to run it).
 # An admin can instead delete the whole business: every record and every login in it, for good.
-DELETE_BUSINESS_PHRASE = "DELETE BUSINESS"
 
 
 def is_last_admin(db):
@@ -577,27 +576,9 @@ def delete_my_login():
     return redirect(url_for("login"))
 
 
-@app.post("/account/delete-business")
-@need("admin")
-def delete_my_business():
-    db = get_db()
-    if request.form.get("phrase", "").strip() != DELETE_BUSINESS_PHRASE:
-        flash(f"Type {DELETE_BUSINESS_PHRASE} exactly to confirm. Nothing was deleted.", "error")
-        return redirect(url_for("appearance"))
-    if not password_confirmed(db):
-        flash("That password is not correct. Nothing was deleted.", "error")
-        return redirect(url_for("appearance"))
-    name = g.user["business_name"]
-    try:
-        delete_business(db, g.user["business_id"])
-        db.commit()
-    except DB_ERRORS:
-        db.rollback()
-        flash("The business could not be deleted, so nothing was removed. Please try again.", "error")
-        return redirect(url_for("appearance"))
-    session.clear()
-    flash(f"'{name}' has been deleted, with all its records and logins.", "ok")
-    return redirect(url_for("login"))
+# Placid asked (Dec 20) that nothing on the website can wipe the business, reset the app or clear the inventory in one go: the
+# "Delete This Business", "Reset the app" and "Clear inventory" pages and their routes were taken out. Single records are still
+# deleted where they always were, and Backups can still restore a backup.
 
 
 @app.post("/account/password")
@@ -13537,157 +13518,6 @@ def cron_drive_backups():
             g.pop("backup_by", None)
             g.user = None
     return jsonify({"backed_up": done, "failed": failed})
-
-
-# --- RESET THE APP (ADMIN) ---
-# A reset wipes the records the app has logged for this business. It keeps what makes the app usable
-# and was set up rather than logged: user accounts (with their permissions and appearance), the business
-# profile and its settings, departments, and the HR statutory rules. Each group is (what an admin reads
-# on the confirmation page, the tables behind it); the first table of a group is the one that is counted.
-RESET_GROUPS = (
-    ("Inventory items", ("products",)),
-    ("Items listed for sale in the POS", ("pos_products",)),
-    ("Purchases", ("procurements",)),
-    ("Invoices and farm-use notes", ("invoices", "invoice_items")),
-    ("Payment changes", ("payment_log",)),
-    ("Deleted invoice records", ("deleted_invoices",)),
-    ("Customer accounts", ("customers", "customer_aliases", "customer_distinct")),
-    ("Supplier accounts", ("suppliers", "supplier_aliases", "supplier_distinct")),
-    ("Supplier payments", ("supplier_payments", "supplier_payment_allocations")),
-    ("Accounts: money in and out, and the balances counted", ("cashbook", "money_balances")),
-    ("Employees", ("employees",)),
-    ("Daily activities, plots and who works on them", ("activities", "plots", "plot_workers")),
-    ("Payslips", ("payroll",)),
-    ("Sowing batches", ("seedling_batches",)),
-    ("Planting records", ("plantings",)),
-    ("Pre-orders", ("preorders",)),
-    ("Stock adjustments and removals", ("stock_adjustments",)),
-    ("Alerts", ("notifications",)),
-    ("Permission requests", ("permission_requests",)),
-)
-RESET_KEPT = (
-    "User accounts: usernames, passwords, roles, permissions and each user's appearance.",
-    "Business details and settings: name, contact, currency, low-stock threshold, alert switches and WhatsApp number.",
-    "Departments and inventory categories.",
-    "HR settings: statutory rates and non-working days.",
-)
-RESET_PHRASE = "RESET ALL DATA"
-
-# A narrower version of the same reset, scoped to inventory alone: items, their POS listings, and the greenhouse
-# records that live on top of them. Purchase history (Procurements) and sales history are kept, since those are
-# financial records rather than stock, and deleting an item elsewhere already keeps its own history for the same reason.
-CLEAR_INVENTORY_GROUPS = (
-    ("Inventory items", ("products",)),
-    ("Items listed for sale in the POS", ("pos_products",)),
-    ("Sowing batches", ("seedling_batches",)),
-    ("Planting records", ("plantings",)),
-    ("Pre-orders", ("preorders",)),
-    ("Stock adjustments and removals", ("stock_adjustments",)),
-)
-CLEAR_INVENTORY_KEPT = (
-    "Procurements (purchase history) and supplier statements.",
-    "Sales history, invoices and customer statements.",
-    "Categories and departments.",
-)
-CLEAR_INVENTORY_PHRASE = "CLEAR INVENTORY"
-
-
-def reset_counts(db, biz):
-    # Table names come from the constants above, never from the request
-    return [(label, db.one(f"SELECT COUNT(*) AS n FROM {tables[0]} WHERE business_id=?", (biz,))["n"]) for label, tables in RESET_GROUPS]
-
-
-@app.get("/settings/reset")
-@need("admin")
-def reset_page():
-    counts = reset_counts(get_db(), g.user["business_id"])
-    return render_template("reset.html", counts=counts, total=sum(n for _, n in counts), phrase=RESET_PHRASE, kept=RESET_KEPT)
-
-
-@app.post("/settings/reset")
-@need("admin")
-def reset_app():
-    db, biz = get_db(), g.user["business_id"]
-    back = redirect(url_for("reset_page"))
-
-    # Two deliberate steps: type the phrase, and prove it is really the admin by giving their own password
-    if request.form.get("phrase", "").strip() != RESET_PHRASE:
-        flash(f"Type {RESET_PHRASE} exactly to confirm. Nothing was deleted.", "error")
-        return back
-    me = db.one("SELECT password_hash FROM users WHERE id=?", (g.user["id"],))
-    if not me or not check_password_hash(me["password_hash"], request.form.get("password", "")):
-        flash("That password is not correct. Nothing was deleted.", "error")
-        return back
-
-    # Everything is deleted in one transaction and only for this business: if any step fails, nothing is lost
-    deleted = 0
-    try:
-        for label, tables in RESET_GROUPS:
-            for position, table in enumerate(tables):
-                removed = db.execute(f"DELETE FROM {table} WHERE business_id=?", (biz,)).rowcount
-                if position == 0:
-                    deleted += removed
-        # The only trace left is who did it, shown to the admins
-        notify(
-            db, "reset", "The app was reset",
-            f"{g.user['username']} reset the app and deleted {deleted:,} records. Accounts and settings were kept.",
-            url_for("notifications"),
-        )
-        db.commit()
-    except DB_ERRORS:
-        db.rollback()
-        flash("The reset could not be completed, so nothing was deleted. Please try again.", "error")
-        return back
-
-    flash(f"The app has been reset: {deleted:,} records were deleted. User accounts and settings were kept.", "ok")
-    return redirect(url_for("settings"))
-
-
-def clear_inventory_counts(db, biz):
-    return [(label, db.one(f"SELECT COUNT(*) AS n FROM {tables[0]} WHERE business_id=?", (biz,))["n"]) for label, tables in CLEAR_INVENTORY_GROUPS]
-
-
-@app.get("/inventory/clear")
-@need("admin")
-def clear_inventory_page():
-    counts = clear_inventory_counts(get_db(), g.user["business_id"])
-    return render_template("clear_inventory.html", counts=counts, total=sum(n for _, n in counts), phrase=CLEAR_INVENTORY_PHRASE, kept=CLEAR_INVENTORY_KEPT)
-
-
-@app.post("/inventory/clear")
-@need("admin")
-def clear_inventory():
-    db, biz = get_db(), g.user["business_id"]
-    back = redirect(url_for("clear_inventory_page"))
-
-    if request.form.get("phrase", "").strip() != CLEAR_INVENTORY_PHRASE:
-        flash(f"Type {CLEAR_INVENTORY_PHRASE} exactly to confirm. Nothing was deleted.", "error")
-        return back
-    me = db.one("SELECT password_hash FROM users WHERE id=?", (g.user["id"],))
-    if not me or not check_password_hash(me["password_hash"], request.form.get("password", "")):
-        flash("That password is not correct. Nothing was deleted.", "error")
-        return back
-
-    deleted = 0
-    try:
-        for label, tables in CLEAR_INVENTORY_GROUPS:
-            for position, table in enumerate(tables):
-                removed = db.execute(f"DELETE FROM {table} WHERE business_id=?", (biz,)).rowcount
-                if position == 0:
-                    deleted += removed
-        notify(
-            db, "reset", "Inventory was cleared",
-            f"{g.user['username']} cleared inventory and deleted {deleted:,} record(s). Purchase and sales history were kept.",
-            url_for("notifications"),
-        )
-        db.commit()
-    except DB_ERRORS:
-        db.rollback()
-        flash("Inventory could not be cleared, so nothing was deleted. Please try again.", "error")
-        return back
-
-    flash(f"Inventory was cleared: {deleted:,} record(s) were deleted. Purchase and sales history were kept.", "ok")
-    return redirect(url_for("inventory"))
 
 
 # --- SETTINGS (ADMIN) ---
