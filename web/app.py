@@ -5571,6 +5571,39 @@ def cron_reminders():
     return jsonify({"businesses": done, "failed": failed})
 
 
+# Read-only stock feed for the auto-poster (Mark's Facebook posting app). It answers only a caller that sends the STOCK_FEED_KEY
+# set on this server, and changes nothing: no release of batches, no alerts. It gives what is on the POS now (with each batch's
+# ready day where it came from a planting) and the batches still growing, with no costs, customers or anything else from the books.
+@app.get("/feed/stock")
+def feed_stock():
+    key = os.environ.get("STOCK_FEED_KEY", "")
+    if not key:
+        return jsonify({"error": "STOCK_FEED_KEY is not set on the server."}), 503
+    if not hmac.compare_digest(request.headers.get("Authorization", "").encode("utf-8"), f"Bearer {key}".encode("utf-8")):
+        abort(401)
+    db = get_db()
+    b = db.one("SELECT id, name, contact, currency FROM businesses WHERE demo_expires_at IS NULL ORDER BY id LIMIT 1")
+    if not b:
+        return jsonify({"business": None, "items": [], "growing": [], "date": today_str()})
+    biz, today = b["id"], today_str()
+    ready_by_code = {}
+    for r in db.all("SELECT pos_code, ready_on, actual_ready_on FROM plantings WHERE business_id=? AND released=1", (biz,)):
+        ready_by_code[r["pos_code"]] = r["actual_ready_on"] or r["ready_on"] or ""
+    items = []
+    for p in db.all("SELECT item_code, name, category, quantity, price FROM pos_products WHERE business_id=? AND quantity > 0 ORDER BY name", (biz,)):
+        ready_on = ready_by_code.get(p["item_code"], "")
+        items.append({"code": p["item_code"], "name": p["name"], "category": p["category"] or "", "quantity": int(p["quantity"]),
+                      "price": float(p["price"] or 0), "ready_on": ready_on, "ready_now": (not ready_on) or ready_on <= today})
+    growing = []
+    rows = db.all("SELECT * FROM plantings WHERE business_id=? AND released=0 AND still_in_greenhouse=1 ORDER BY ready_on", (biz,))
+    for f in with_figures(db, biz, rows):
+        if f["available"] > 0:
+            growing.append({"name": f["name"], "label": f["label"], "available": int(f["available"]), "price": float(f["price"] or 0),
+                            "ready_on": f["actual_ready_on"] or f["ready_on"] or ""})
+    return jsonify({"business": {"name": b["name"], "contact": b["contact"] or "", "currency": (b["currency"] or "").strip()},
+                    "date": today, "items": items, "growing": growing})
+
+
 def low_stock_alert(db, name, code, before, after, where):
     """Raises the alert once, at the moment a quantity drops below the threshold, not on every later sale."""
     threshold = g.user["low_stock_threshold"]
