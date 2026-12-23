@@ -287,7 +287,7 @@ A typical list page, top to bottom:
 
 ### 4.3 Backups
 - **Local folder** (`backup.js`): Excel books, a master workbook and every table as CSV, written into a folder the admin picks once (File System Access API, Chrome/Edge). File names never change, so each backup replaces the last. Other browsers get a ZIP (`/backup/all.zip`). There's an end-of-day reminder at `businesses.backup_hour`.
-- **Google Drive** (`gdrive.py`): each business connects its own Drive with OAuth (`/backup/drive/connect|callback`). "Back up now" uploads file by file, and `/cron/drive-backups` runs nightly.
+- **Google Drive** (`gdrive.py`): each business connects up to two Google accounts, Drive A (`drive_links`/`drive_files`, as before) and Drive B (`drive_links_b`/`drive_files_b`), with OAuth (`/backup/drive/connect|callback`, one callback address; the drive travels in the session and the OAuth state). The two must be different accounts. "Back up now" uploads file by file to each connected drive in turn, and `/cron/drive-backups` runs nightly for each drive with its nightly box ticked; one drive failing never stops the other.
 
 ### 4.4 Assistant (optional)
 - A floating button (`.assistant-fab`) on every page opens a chat panel docked beside the page. The user can type, speak, or attach a photo or PDF. Answers can be read aloud in a chosen voice, and a wake phrase starts hands-free mode.

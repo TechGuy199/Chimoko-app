@@ -313,6 +313,16 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS drive_files (
         id {pk}, business_id INTEGER NOT NULL, path TEXT NOT NULL, file_id TEXT NOT NULL
     )""",
+    # Drive B: a second Google account a business can back up to as well, the same as drive_links and drive_files (which stay Drive A,
+    # so a business connected before Drive B existed carries on unchanged). Never backed up itself.
+    """CREATE TABLE IF NOT EXISTS drive_links_b (
+        id {pk}, business_id INTEGER NOT NULL UNIQUE, email TEXT DEFAULT '', refresh_token TEXT, access_token TEXT, access_until INTEGER,
+        folder_id TEXT, auto INTEGER NOT NULL DEFAULT 1, connected_by TEXT, connected_at TEXT, last_at TEXT, last_by TEXT, last_files INTEGER,
+        last_error TEXT DEFAULT '', last_error_at TEXT, auto_day TEXT
+    )""",
+    """CREATE TABLE IF NOT EXISTS drive_files_b (
+        id {pk}, business_id INTEGER NOT NULL, path TEXT NOT NULL, file_id TEXT NOT NULL
+    )""",
     # A phone or computer that asked for push notifications (Settings): where the browser's push service takes them, and its keys
     """CREATE TABLE IF NOT EXISTS push_subscriptions (
         id {pk}, business_id INTEGER NOT NULL, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
@@ -349,6 +359,7 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS customer_requests_by_status ON customer_requests (business_id, status, follow_up_on)",
     "CREATE INDEX IF NOT EXISTS employee_absences_by_employee ON employee_absences (business_id, employee_id, day)",
     "CREATE UNIQUE INDEX IF NOT EXISTS drive_files_by_path ON drive_files (business_id, path)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS drive_files_b_by_path ON drive_files_b (business_id, path)",
     "CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_by_endpoint ON push_subscriptions (endpoint)",
     "CREATE INDEX IF NOT EXISTS push_subscriptions_by_user ON push_subscriptions (business_id, user_id)",
     "CREATE INDEX IF NOT EXISTS customer_request_log_by_request ON customer_request_log (business_id, request_id)",
@@ -491,9 +502,9 @@ def delete_business(db, biz):
     db.execute("DELETE FROM businesses WHERE id=?", (biz,))
 
 
-# A full backup holds every table of the business except these: the Google Drive connection and its file ids, and the
-# phones that asked for push notifications. A restore leaves them as they are, so the Drive backup carries on.
-FULL_BACKUP_SKIP = ("drive_links", "drive_files", "push_subscriptions")
+# A full backup holds every table of the business except these: the Google Drive connections (Drive A and Drive B) and their
+# file ids, and the phones that asked for push notifications. A restore leaves them as they are, so the Drive backups carry on.
+FULL_BACKUP_SKIP = ("drive_links", "drive_files", "drive_links_b", "drive_files_b", "push_subscriptions")
 FULL_BACKUP_FORMAT = "placid-seedlings-full-backup"
 FULL_BACKUP_TABLES = [t for t in BUSINESS_TABLES if t not in FULL_BACKUP_SKIP]
 
