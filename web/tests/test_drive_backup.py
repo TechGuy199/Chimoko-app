@@ -149,6 +149,8 @@ class DriveBackups(unittest.TestCase):
         self.assertIn("Connected to <strong>farm.a@example.com</strong>", page)
         self.assertIn("Connect Drive B", page)
         self.assertNotIn("Connect Drive A", page)
+        # The connect button loads the page in full, so the browser can go on to Google's sign-in (nav.js would read that as no connection)
+        self.assertRegex(page, r'action="/backup/drive/connect" data-full-reload')
 
         page = self.connect("B", "code-b")
         self.assertIn("Drive B is connected (farm.b@example.com)", page)

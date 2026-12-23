@@ -50,7 +50,8 @@
         {% else %}
         {% if d.dropped %}<p class="flash error">{{ d.dropped }}</p>{% endif %}
         <p class="muted">{{ 'Not connected.' if d.slot == 'A' else 'Not connected. Use a different Google account from Drive A, so the backups are kept in two places.' }}</p>
-        <form method="post" action="{{ url_for('drive_connect') }}">
+        {# A full page load, not nav.js: the answer sends the browser on to Google's sign-in, which a fetch cannot follow #}
+        <form method="post" action="{{ url_for('drive_connect') }}" data-full-reload>
             {{ csrf_field() }}<input type="hidden" name="slot" value="{{ d.slot }}"><button class="btn success">Connect {{ d.name }}</button>
         </form>
         {% endif %}
