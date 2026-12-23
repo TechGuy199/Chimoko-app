@@ -987,18 +987,20 @@ def setup():
 # --- PRIVACY POLICY AND TERMS ---
 # Open to everyone (Google's sign-in screen links to them). Who runs the app and how to reach them come from APP_OPERATOR and APP_CONTACT_EMAIL.
 LEGAL_EFFECTIVE = "10 November 2026"
+PRIVACY_EFFECTIVE = "23 December 2026"
 
 
 def legal_facts():
     return {
         "app": site_name(), "effective": LEGAL_EFFECTIVE, "site": request.host_url.rstrip("/").replace("http://", "https://") if ON_VERCEL else request.host_url.rstrip("/"),
-        "operator": os.environ.get("APP_OPERATOR", "").strip() or "TechGuy", "contact": os.environ.get("APP_CONTACT_EMAIL", "").strip(),
+        "operator": os.environ.get("APP_OPERATOR", "").strip() or "Mark Soko", "contact": os.environ.get("APP_CONTACT_EMAIL", "").strip() or "sokomark199@gmail.com",
+        "software": "MS POS", "location": "Lusaka, Zambia",
     }
 
 
 @app.get("/privacy")
 def privacy():
-    return render_template("privacy.html", legal=legal_facts())
+    return render_template("privacy.html", legal=dict(legal_facts(), effective=PRIVACY_EFFECTIVE))
 
 
 @app.get("/terms")
