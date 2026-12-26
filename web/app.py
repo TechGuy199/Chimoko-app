@@ -343,7 +343,8 @@ def user_row(db, uid):
                   b.backup_hour, b.last_backup_at, b.last_backup_by, b.demo_expires_at, b.assistant_enabled,
                   b.wake_phrase, b.stop_phrase, b.stock_cover_days, b.evening_brief, b.brief_whatsapp,
                   b.reminder_every, b.reminder_stale_days, b.reminder_sent_on, u.reminders_seen,
-                  (SELECT COUNT(*) FROM drive_links d WHERE d.business_id = b.id AND d.refresh_token IS NOT NULL) AS drive_on
+                  (SELECT COUNT(*) FROM drive_links d WHERE d.business_id = b.id AND d.refresh_token IS NOT NULL) AS drive_on,
+                  (SELECT COUNT(*) FROM drive_links_b d WHERE d.business_id = b.id AND d.refresh_token IS NOT NULL) AS drive_b_on
            FROM users u JOIN businesses b ON b.id = u.business_id WHERE u.id=?""",
         (uid,),
     )
@@ -987,18 +988,20 @@ def setup():
 # --- PRIVACY POLICY AND TERMS ---
 # Open to everyone (Google's sign-in screen links to them). Who runs the app and how to reach them come from APP_OPERATOR and APP_CONTACT_EMAIL.
 LEGAL_EFFECTIVE = "10 November 2026"
+PRIVACY_EFFECTIVE = "23 December 2026"
 
 
 def legal_facts():
     return {
         "app": site_name(), "effective": LEGAL_EFFECTIVE, "site": request.host_url.rstrip("/").replace("http://", "https://") if ON_VERCEL else request.host_url.rstrip("/"),
-        "operator": os.environ.get("APP_OPERATOR", "").strip() or "TechGuy", "contact": os.environ.get("APP_CONTACT_EMAIL", "").strip(),
+        "operator": os.environ.get("APP_OPERATOR", "").strip() or "Mark Soko", "contact": os.environ.get("APP_CONTACT_EMAIL", "").strip() or "sokomark199@gmail.com",
+        "software": "MS POS", "location": "Lusaka, Zambia",
     }
 
 
 @app.get("/privacy")
 def privacy():
-    return render_template("privacy.html", legal=legal_facts())
+    return render_template("privacy.html", legal=dict(legal_facts(), effective=PRIVACY_EFFECTIVE))
 
 
 @app.get("/terms")
@@ -13065,13 +13068,19 @@ def note_backup(db, biz):
 @need("admin")
 def backup_page():
     hour = g.user["backup_hour"]
-    link = drive_link(get_db(), g.user["business_id"])
+    drives = []   # Drive A and Drive B: each one's connection (None when not connected), its folder, and why it was last cut off
+    for slot in DRIVE_SLOTS:
+        link = drive_link(get_db(), g.user["business_id"], slot)
+        drives.append({
+            "slot": slot, "name": drive_name(slot), "link": link if link and link["refresh_token"] else None,
+            "folder": gdrive.folder_link(link["folder_id"]) if link and link["folder_id"] else "",
+            "dropped": (link["last_error"] or "") if link and not link["refresh_token"] else "",
+        })
     return render_template(
         "backup.html", books=[(key, title) for key, title, _ in BACKUP_BOOKS], priority=PRIORITY_BOOKS, tables=backup_tables(),
         hours=BACKUP_HOURS, hour=BACKUP_HOUR_DEFAULT if hour is None else hour, file_count=len(backup_files()),
-        drive_ready=gdrive.configured(), drive=link if link and link["refresh_token"] else None,
-        drive_folder=gdrive.folder_link(link["folder_id"]) if link and link["folder_id"] else "", cron_ready=bool(os.environ.get("CRON_SECRET")),
-        drive_redirect=drive_redirect_uri(),
+        drive_ready=gdrive.configured(), drives=drives, drive_any=any(d["link"] for d in drives),
+        cron_ready=bool(os.environ.get("CRON_SECRET")), drive_redirect=drive_redirect_uri(),
         books_loaded=bool(get_db().one("SELECT 1 AS x FROM app_meta WHERE key='placid_books_loaded'")),
     )
 
@@ -13251,20 +13260,34 @@ def backup_settings():
 
 
 # --- BACKUPS TO GOOGLE DRIVE ---
-# An admin connects the business's Google account once (gdrive.py has how). After that a backup saves the same files as the computer
-# backup into a folder the app made in that Drive, replacing last time's (Drive keeps the earlier versions in each file's history).
+# An admin connects a Google account once (gdrive.py has how). After that a backup saves the same files as the computer backup into a
+# folder the app made in that Drive, replacing last time's (Drive keeps the earlier versions in each file's history). A business can
+# connect two Google accounts, Drive A and Drive B, and every backup goes to each one connected: if one fails, the other still gets it.
 # Back up now sends one file per request, so no request runs long; the nightly backup (vercel.json) does each business in one go.
 DRIVE_SUBFOLDERS = ("Books", "Data (CSV)", DAILY_COPIES)
 DRIVE_NIGHTLY_BY = "Nightly backup"
 DRIVE_CRON_SECONDS = 240   # the nightly run stops starting new businesses after this; the rest go first the next night
+# Drive A keeps the tables it always had, so a connection made before Drive B existed is Drive A, unchanged
+DRIVE_TABLES = {"A": ("drive_links", "drive_files"), "B": ("drive_links_b", "drive_files_b")}
+DRIVE_SLOTS = tuple(DRIVE_TABLES)
 
 
-def drive_link(db, biz):
-    return db.one("SELECT * FROM drive_links WHERE business_id=?", (biz,))
+def drive_slot(value):
+    """The drive a form or request names: A (also when it names none) or B. None for anything else."""
+    value = (value or "A").strip().upper()
+    return value if value in DRIVE_TABLES else None
+
+
+def drive_name(slot):
+    return f"Drive {slot}"
+
+
+def drive_link(db, biz, slot="A"):
+    return db.one(f"SELECT * FROM {DRIVE_TABLES[slot][0]} WHERE business_id=?", (biz,))
 
 
 def drive_redirect_uri():
-    """Where Google sends the admin back to. It must be listed, exactly, on the OAuth client in Google Cloud."""
+    """Where Google sends the admin back to. It must be listed, exactly, on the OAuth client in Google Cloud. Both drives use it."""
     if os.environ.get("GOOGLE_REDIRECT_URI"):
         return os.environ["GOOGLE_REDIRECT_URI"]
     if not has_request_context():
@@ -13289,100 +13312,106 @@ def backup_file(db, biz, path):
     abort(404)
 
 
-def drive_access(db, link):
-    """An access token for the business's Drive, refreshed when the one kept has run out. A connection Google no longer accepts
-    is forgotten, so the Backups page asks for it to be connected again."""
+def drive_access(db, link, slot="A"):
+    """An access token for one of the business's Drives, refreshed when the one kept has run out. A connection Google no longer
+    accepts is forgotten, so the Backups page asks for it to be connected again."""
     if link["access_token"] and (link["access_until"] or 0) > gdrive.now_seconds() + 60:
         token = gdrive.unseal(app.config["SECRET_KEY"], link["access_token"])
         if token:
             return token
     refresh_token = gdrive.unseal(app.config["SECRET_KEY"], link["refresh_token"] or "")
     if not refresh_token:
-        drive_forget(db, link["business_id"], "The app can no longer read its Google Drive connection. Connect Google Drive again.")
-        raise gdrive.DriveError("Google Drive needs to be connected again.", gone=True)
+        drive_forget(db, link["business_id"], f"The app can no longer read its {drive_name(slot)} connection. Connect {drive_name(slot)} again.", slot)
+        raise gdrive.DriveError(f"{drive_name(slot)} needs to be connected again.", gone=True)
     try:
         token, seconds = gdrive.refresh(refresh_token)
     except gdrive.DriveError as e:
         if e.gone:
-            drive_forget(db, link["business_id"], "Google no longer lets the app into this Drive (access was removed or ran out). Connect Google Drive again.")
+            drive_forget(db, link["business_id"], f"Google no longer lets the app into {drive_name(slot)} (access was removed or ran out). "
+                         f"Connect {drive_name(slot)} again.", slot)
         raise
-    db.execute("UPDATE drive_links SET access_token=?, access_until=? WHERE id=?",
+    db.execute(f"UPDATE {DRIVE_TABLES[slot][0]} SET access_token=?, access_until=? WHERE id=?",
                (gdrive.seal(app.config["SECRET_KEY"], token), gdrive.now_seconds() + seconds, link["id"]))
     db.commit()
     return token
 
 
-def drive_forget(db, biz, why=""):
+def drive_forget(db, biz, why="", slot="A"):
     """Drops the connection's tokens (the folder and the files saved stay in Drive), noting why for the Backups page."""
-    db.execute("UPDATE drive_links SET refresh_token=NULL, access_token=NULL, access_until=NULL, last_error=?, last_error_at=? WHERE business_id=?",
+    db.execute(f"UPDATE {DRIVE_TABLES[slot][0]} SET refresh_token=NULL, access_token=NULL, access_until=NULL, last_error=?, last_error_at=? WHERE business_id=?",
                (why, now().strftime("%Y-%m-%d %H:%M:%S"), biz))
     db.commit()
 
 
-def drive_known(db, biz, path):
-    row = db.one("SELECT file_id FROM drive_files WHERE business_id=? AND path=?", (biz, path))
+def drive_known(db, biz, path, slot="A"):
+    row = db.one(f"SELECT file_id FROM {DRIVE_TABLES[slot][1]} WHERE business_id=? AND path=?", (biz, path))
     return row["file_id"] if row else None
 
 
-def drive_remember(db, biz, path, file_id):
-    if db.execute("UPDATE drive_files SET file_id=? WHERE business_id=? AND path=?", (file_id, biz, path)).rowcount == 0:
-        db.execute("INSERT INTO drive_files (business_id, path, file_id) VALUES (?, ?, ?)", (biz, path, file_id))
+def drive_remember(db, biz, path, file_id, slot="A"):
+    files = DRIVE_TABLES[slot][1]
+    if db.execute(f"UPDATE {files} SET file_id=? WHERE business_id=? AND path=?", (file_id, biz, path)).rowcount == 0:
+        db.execute(f"INSERT INTO {files} (business_id, path, file_id) VALUES (?, ?, ?)", (biz, path, file_id))
     db.commit()
 
 
-def drive_check_folders(db, biz, link, access):
+def drive_check_folders(db, biz, link, access, slot="A"):
     """At the start of a backup: the backup folder and its subfolders are made again if they were deleted or binned in Drive."""
+    links, files = DRIVE_TABLES[slot]
     folder = link["folder_id"]
     if not folder or not gdrive.usable(access, folder):
         folder = gdrive.make_folder(access, f"{g.user['business_name']} backups")
-        db.execute("UPDATE drive_links SET folder_id=? WHERE id=?", (folder, link["id"]))
-        db.execute("DELETE FROM drive_files WHERE business_id=?", (biz,))
+        db.execute(f"UPDATE {links} SET folder_id=? WHERE id=?", (folder, link["id"]))
+        db.execute(f"DELETE FROM {files} WHERE business_id=?", (biz,))
         db.commit()
     for name in DRIVE_SUBFOLDERS:
-        known = drive_known(db, biz, name + "/")
+        known = drive_known(db, biz, name + "/", slot)
         if not known or not gdrive.usable(access, known):
-            db.execute("DELETE FROM drive_files WHERE business_id=? AND path LIKE ?", (biz, name + "/%"))
-            drive_remember(db, biz, name + "/", gdrive.make_folder(access, name, folder))
+            db.execute(f"DELETE FROM {files} WHERE business_id=? AND path LIKE ?", (biz, name + "/%"))
+            drive_remember(db, biz, name + "/", gdrive.make_folder(access, name, folder), slot)
     return folder
 
 
-def drive_save(db, biz, folder, access, path):
-    data, mimetype = backup_file(db, biz, path)
-    parent, name = (drive_known(db, biz, path.split("/")[0] + "/"), path.split("/", 1)[1]) if "/" in path else (folder, path)
-    drive_remember(db, biz, path, gdrive.put_file(access, name, data, mimetype, parent or folder, drive_known(db, biz, path)))
+def drive_save(db, biz, folder, access, path, slot="A", made=None):
+    """Saves one file of the backup into a Drive. made: the file's bytes and type when already made for the other drive."""
+    data, mimetype = made or backup_file(db, biz, path)
+    parent, name = (drive_known(db, biz, path.split("/")[0] + "/", slot), path.split("/", 1)[1]) if "/" in path else (folder, path)
+    drive_remember(db, biz, path, gdrive.put_file(access, name, data, mimetype, parent or folder, drive_known(db, biz, path, slot)), slot)
     if path == FULL_BACKUP_NAME:
-        drive_daily_copy(db, biz, folder, access, data)
+        drive_daily_copy(db, biz, folder, access, data, slot)
 
 
-def drive_daily_copy(db, biz, folder, access, data):
+def drive_daily_copy(db, biz, folder, access, data, slot="A"):
     """Beside the full backup that each backup replaces, a dated copy of it for each day, so a restore can go back to any of the
     last DAILY_COPIES_KEPT days. A day's copy is replaced by a later backup the same day; older copies than that are deleted."""
-    parent = drive_known(db, biz, DAILY_COPIES + "/")
+    files = DRIVE_TABLES[slot][1]
+    parent = drive_known(db, biz, DAILY_COPIES + "/", slot)
     if not parent:
         parent = gdrive.make_folder(access, DAILY_COPIES, folder)
-        drive_remember(db, biz, DAILY_COPIES + "/", parent)
+        drive_remember(db, biz, DAILY_COPIES + "/", parent, slot)
     path = f"{DAILY_COPIES}/Full backup {today_str()}.json"
-    drive_remember(db, biz, path, gdrive.put_file(access, path.split("/", 1)[1], data, "application/json", parent, drive_known(db, biz, path)))
-    copies = sorted(db.all("SELECT path, file_id FROM drive_files WHERE business_id=? AND path LIKE ?", (biz, DAILY_COPIES + "/Full backup %")),
+    drive_remember(db, biz, path, gdrive.put_file(access, path.split("/", 1)[1], data, "application/json", parent, drive_known(db, biz, path, slot)), slot)
+    copies = sorted(db.all(f"SELECT path, file_id FROM {files} WHERE business_id=? AND path LIKE ?", (biz, DAILY_COPIES + "/Full backup %")),
                     key=lambda r: r["path"], reverse=True)
     for old in copies[DAILY_COPIES_KEPT:]:
         gdrive.delete_file(access, old["file_id"])
-        db.execute("DELETE FROM drive_files WHERE business_id=? AND path=?", (biz, old["path"]))
+        db.execute(f"DELETE FROM {files} WHERE business_id=? AND path=?", (biz, old["path"]))
     db.commit()
 
 
-def drive_finished(db, biz, files):
+def drive_finished(db, biz, files, slot="A"):
     note_backup(db, biz)
-    db.execute("UPDATE drive_links SET last_at=?, last_by=?, last_files=?, last_error='', last_error_at=NULL WHERE business_id=?",
+    db.execute(f"UPDATE {DRIVE_TABLES[slot][0]} SET last_at=?, last_by=?, last_files=?, last_error='', last_error_at=NULL WHERE business_id=?",
                (now().strftime("%Y-%m-%d %H:%M:%S"), backup_by(), files, biz))
     db.commit()
 
 
-def drive_failed(db, biz, error):
+def drive_failed(db, biz, error, slot="A"):
     db.rollback()
     if getattr(error, "gone", False):
         return   # drive_forget has already noted why
-    db.execute("UPDATE drive_links SET last_error=?, last_error_at=? WHERE business_id=?", (str(error)[:300], now().strftime("%Y-%m-%d %H:%M:%S"), biz))
+    db.execute(f"UPDATE {DRIVE_TABLES[slot][0]} SET last_error=?, last_error_at=? WHERE business_id=?",
+               (str(error)[:300], now().strftime("%Y-%m-%d %H:%M:%S"), biz))
     db.commit()
 
 
@@ -13393,48 +13422,63 @@ def drive_json(**data):
 @app.post("/backup/drive/connect")
 @need("admin")
 def drive_connect():
+    slot = drive_slot(request.form.get("slot"))
+    if not slot:
+        abort(400)
     if not gdrive.configured():
         flash("Google Drive is not set up on this server yet (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are missing).", "error")
         return redirect(url_for("backup_page"))
-    session["drive_state"] = secrets.token_urlsafe(24)
-    return redirect(gdrive.auth_url(drive_redirect_uri(), session["drive_state"]))
+    # Which drive this sign-in is for travels with it (in the session and in Google's state), so both drives use the one callback address
+    session["drive_state"], session["drive_slot"] = secrets.token_urlsafe(24), slot
+    return redirect(gdrive.auth_url(drive_redirect_uri(), f"{slot}.{session['drive_state']}"))
 
 
 @app.get("/backup/drive/callback")
 @need("admin")
 def drive_callback():
-    expected, supplied = session.pop("drive_state", ""), request.args.get("state", "")
-    if not expected or not hmac.compare_digest(expected.encode("utf-8"), supplied.encode("utf-8")):
-        flash("That Google sign-in did not start from this page. Click Connect Google Drive again.", "error")
+    expected, slot = session.pop("drive_state", ""), drive_slot(session.pop("drive_slot", "A"))
+    supplied = request.args.get("state", "")
+    if not expected or not slot or not hmac.compare_digest(f"{slot}.{expected}".encode("utf-8"), supplied.encode("utf-8")):
+        flash("That Google sign-in did not start from this page. Click Connect again.", "error")
         return redirect(url_for("backup_page"))
+    name = drive_name(slot)
     if request.args.get("error") or not request.args.get("code"):
-        flash("Google Drive was not connected: permission was not given." if request.args.get("error") == "access_denied"
-              else "Google Drive was not connected. Try again.", "error")
+        flash(f"{name} was not connected: permission was not given." if request.args.get("error") == "access_denied"
+              else f"{name} was not connected. Try again.", "error")
         return redirect(url_for("backup_page"))
     db, biz = get_db(), g.user["business_id"]
+    links, files = DRIVE_TABLES[slot]
     try:
         tokens, email = gdrive.exchange(request.args["code"], drive_redirect_uri())
+        # Two drives on one Google account would be one copy, not two: the other drive must be another account. The new token is
+        # simply not kept (not withdrawn: withdrawing it would also cut off the other drive, which uses the same account).
+        for other in DRIVE_SLOTS:
+            link = drive_link(db, biz, other)
+            if other != slot and email and link and link["refresh_token"] and (link["email"] or "").lower() == email.lower():
+                flash(f"{name} was not connected: {email} is already {drive_name(other)}. Sign in with a different Google account for {name}, "
+                      "so the backups are kept in two places.", "error")
+                return redirect(url_for("backup_page"))
         access = tokens["access_token"]
-        old = drive_link(db, biz)
+        old = drive_link(db, biz, slot)
         folder = old["folder_id"] if old and old["folder_id"] and (old["email"] or "") == email else None
         if not folder or not gdrive.usable(access, folder):
             folder = gdrive.make_folder(access, f"{g.user['business_name']} backups")
-            db.execute("DELETE FROM drive_files WHERE business_id=?", (biz,))
+            db.execute(f"DELETE FROM {files} WHERE business_id=?", (biz,))
     except gdrive.DriveError as e:
         db.rollback()
-        flash(f"Google Drive was not connected. {e}", "error")
+        flash(f"{name} was not connected. {e}", "error")
         return redirect(url_for("backup_page"))
     key, stamp = app.config["SECRET_KEY"], now().strftime("%Y-%m-%d %H:%M:%S")
     values = (email, gdrive.seal(key, tokens["refresh_token"]), gdrive.seal(key, access), gdrive.now_seconds() + int(tokens.get("expires_in", 3600)),
               folder, g.user["username"], stamp)
     if old:
-        db.execute("""UPDATE drive_links SET email=?, refresh_token=?, access_token=?, access_until=?, folder_id=?, connected_by=?, connected_at=?,
+        db.execute(f"""UPDATE {links} SET email=?, refresh_token=?, access_token=?, access_until=?, folder_id=?, connected_by=?, connected_at=?,
                       last_error='', last_error_at=NULL WHERE business_id=?""", values + (biz,))
     else:
-        db.execute("""INSERT INTO drive_links (email, refresh_token, access_token, access_until, folder_id, connected_by, connected_at, business_id)
+        db.execute(f"""INSERT INTO {links} (email, refresh_token, access_token, access_until, folder_id, connected_by, connected_at, business_id)
                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", values + (biz,))
     db.commit()
-    flash(f"Google Drive is connected{' (' + email + ')' if email else ''}. Backups go to the folder “{g.user['business_name']} backups” there. "
+    flash(f"{name} is connected{' (' + email + ')' if email else ''}. Backups go to the folder “{g.user['business_name']} backups” there. "
           "Click Back up to Google Drive now to make the first one.", "ok")
     return redirect(url_for("backup_page"))
 
@@ -13442,74 +13486,106 @@ def drive_callback():
 @app.post("/backup/drive/disconnect")
 @need("admin")
 def drive_disconnect():
+    slot = drive_slot(request.form.get("slot"))
+    if not slot:
+        abort(400)
     db, biz = get_db(), g.user["business_id"]
-    link = drive_link(db, biz)
+    links, files = DRIVE_TABLES[slot]
+    link = drive_link(db, biz, slot)
     if link and link["refresh_token"]:
         token = gdrive.unseal(app.config["SECRET_KEY"], link["refresh_token"])
         if token:
             gdrive.revoke(token)
-    db.execute("DELETE FROM drive_links WHERE business_id=?", (biz,))
-    db.execute("DELETE FROM drive_files WHERE business_id=?", (biz,))
+    db.execute(f"DELETE FROM {links} WHERE business_id=?", (biz,))
+    db.execute(f"DELETE FROM {files} WHERE business_id=?", (biz,))
     db.commit()
-    flash("Google Drive is disconnected. The backups already saved there stay in that Drive.", "ok")
+    flash(f"{drive_name(slot)} is disconnected. The backups already saved there stay in that Drive.", "ok")
     return redirect(url_for("backup_page"))
 
 
 @app.post("/backup/drive/settings")
 @need("admin")
 def drive_settings():
+    slot = drive_slot(request.form.get("slot"))
+    if not slot:
+        abort(400)
     db, biz = get_db(), g.user["business_id"]
     on = 1 if request.form.get("auto") else 0
-    db.execute("UPDATE drive_links SET auto=? WHERE business_id=?", (on, biz))
+    db.execute(f"UPDATE {DRIVE_TABLES[slot][0]} SET auto=? WHERE business_id=?", (on, biz))
     db.commit()
-    flash("Each night, the day's backup is saved to Google Drive by itself." if on else "The nightly backup to Google Drive is off.", "ok")
+    flash(f"Each night, the day's backup is saved to {drive_name(slot)} by itself." if on else f"The nightly backup to {drive_name(slot)} is off.", "ok")
     return redirect(url_for("backup_page"))
 
 
 @app.post("/backup/drive/file")
 @need("admin")
 def drive_file():
-    """backup.js saves a backup one file at a time: first=1 on the first, which checks the folders; done=1 after the last."""
-    db, biz = get_db(), g.user["business_id"]
-    link = drive_link(db, biz)
+    """backup.js saves a backup one file at a time, to one drive at a time (slot): first=1 on the first, which checks the folders;
+    done=1 after the last."""
+    slot = drive_slot(request.form.get("slot"))
+    if not slot:
+        abort(400)
+    db, biz, name = get_db(), g.user["business_id"], drive_name(slot)
+    link = drive_link(db, biz, slot)
     if not link or not link["refresh_token"]:
-        return drive_json(ok=False, gone=True, error="Google Drive is not connected. Connect it on the Backups page.")
+        return drive_json(ok=False, gone=True, error=f"{name} is not connected. Connect it on the Backups page.")
     path = request.form.get("path", "")
     if not request.form.get("done") and path not in {f["path"] for f in backup_files()}:
         abort(404)
     try:
-        access = drive_access(db, link)
-        folder = drive_check_folders(db, biz, link, access) if request.form.get("first") else link["folder_id"]
+        access = drive_access(db, link, slot)
+        folder = drive_check_folders(db, biz, link, access, slot) if request.form.get("first") else link["folder_id"]
         if request.form.get("done"):
-            drive_save(db, biz, folder, access, "Backup info.txt")
-            drive_finished(db, biz, request.form.get("files", type=int) or 0)
+            drive_save(db, biz, folder, access, "Backup info.txt", slot)
+            drive_finished(db, biz, request.form.get("files", type=int) or 0, slot)
             return drive_json(ok=True, at=db.one("SELECT last_backup_at FROM businesses WHERE id=?", (biz,))["last_backup_at"],
                               folder=gdrive.folder_link(folder))
-        drive_save(db, biz, folder, access, path)
+        drive_save(db, biz, folder, access, path, slot)
     except gdrive.DriveError as e:
-        drive_failed(db, biz, e)
-        return drive_json(ok=False, gone=e.gone, error=str(e))
+        drive_failed(db, biz, e, slot)
+        return drive_json(ok=False, gone=e.gone, error=f"{name}: {e}")
     except Exception:
-        app.logger.exception("Saving %s to Google Drive failed", path)
-        drive_failed(db, biz, f"{path} could not be made.")
-        return drive_json(ok=False, gone=False, error=f"{path} could not be made. Try again; if it keeps failing, use Back up to this computer.")
+        app.logger.exception("Saving %s to Google %s failed", path, name)
+        drive_failed(db, biz, f"{path} could not be made.", slot)
+        return drive_json(ok=False, gone=False, error=f"{name}: {path} could not be made. Try again; if it keeps failing, use Back up to this computer.")
     return drive_json(ok=True)
 
 
-def drive_backup_all(db, biz):
-    """Every file of a backup into the business's Drive, in one go (the nightly backup). Returns how many files."""
-    link = drive_link(db, biz)
-    access = drive_access(db, link)
-    folder = drive_check_folders(db, biz, link, access)
+def drive_backup_all(db, biz, slots):
+    """Every file of a backup into each of the business's Drives named (the nightly backup), in one go. Each file is made once and
+    saved to every drive. A drive that fails is noted and left out of the rest; the others carry on. Returns the drives it was saved
+    to and, for each drive that failed, the error."""
+    live, failed = {}, {}
+    for slot in slots:
+        try:
+            link = drive_link(db, biz, slot)
+            access = drive_access(db, link, slot)
+            live[slot] = (access, drive_check_folders(db, biz, link, access, slot))
+        except Exception as e:   # one drive's failure must not stop the other
+            failed[slot] = e
+            drive_failed(db, biz, e if isinstance(e, gdrive.DriveError) else "The backup could not be made.", slot)
     paths = [f["path"] for f in backup_files()] + ["Backup info.txt"]
     for path in paths:
-        drive_save(db, biz, folder, access, path)
-    drive_finished(db, biz, len(paths) - 1)
-    return len(paths)
+        if not live:
+            break
+        made = backup_file(db, biz, path)
+        for slot, (access, folder) in list(live.items()):
+            try:
+                drive_save(db, biz, folder, access, path, slot, made)
+            except Exception as e:
+                if not isinstance(e, gdrive.DriveError):
+                    app.logger.exception("Saving %s to Google %s failed", path, drive_name(slot))
+                failed[slot] = e
+                del live[slot]
+                drive_failed(db, biz, e if isinstance(e, gdrive.DriveError) else f"{path} could not be made.", slot)
+    for slot in live:
+        drive_finished(db, biz, len(paths) - 1, slot)
+    return list(live), failed
 
 
-# Once a night (vercel.json) Vercel calls this with the CRON_SECRET it was given: each business with Google Drive connected and the
-# nightly backup on gets that day's backup saved there, once. A failure is noted on the Backups page and raised as an alert for admins.
+# Once a night (vercel.json) Vercel calls this with the CRON_SECRET it was given: for each business, each connected drive (A and B)
+# with the nightly backup on gets that day's backup saved there, once. A failure is noted on the Backups page and raised as an alert
+# for admins; a drive that fails does not stop the other drive or the other businesses.
 @app.get("/cron/drive-backups")
 def cron_drive_backups():
     secret = os.environ.get("CRON_SECRET", "")
@@ -13520,36 +13596,48 @@ def cron_drive_backups():
     if not gdrive.configured():
         return jsonify({"error": "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set on the server."}), 503
     db, today, started, done, failed = get_db(), today_str(), time.monotonic(), 0, 0
-    rows = db.all(
-        """SELECT d.business_id FROM drive_links d JOIN businesses b ON b.id = d.business_id
-           WHERE d.auto=1 AND d.refresh_token IS NOT NULL AND b.demo_expires_at IS NULL ORDER BY COALESCE(d.auto_day, ''), d.business_id"""
-    )
-    for row in rows:
+    due = {}   # business -> the drives due tonight, businesses least recently done first
+    for slot in DRIVE_SLOTS:
+        for row in db.all(
+            f"""SELECT d.business_id, COALESCE(d.auto_day, '') AS auto_day FROM {DRIVE_TABLES[slot][0]} d JOIN businesses b ON b.id = d.business_id
+                WHERE d.auto=1 AND d.refresh_token IS NOT NULL AND b.demo_expires_at IS NULL"""
+        ):
+            entry = due.setdefault(row["business_id"], [row["auto_day"], []])
+            entry[0] = min(entry[0], row["auto_day"])
+            entry[1].append(slot)
+    for biz in sorted(due, key=lambda b: (due[b][0], b)):
         if time.monotonic() - started > DRIVE_CRON_SECONDS:
             break
-        biz = row["business_id"]
-        # Taken first, so a second call the same night (Vercel can repeat one) does nothing twice
-        if db.execute("UPDATE drive_links SET auto_day=? WHERE business_id=? AND (auto_day IS NULL OR auto_day <> ?)", (today, biz, today)).rowcount != 1:
-            db.commit()
-            continue
+        slots = []
+        for slot in due[biz][1]:
+            # Taken first, so a second call the same night (Vercel can repeat one) does nothing twice
+            if db.execute(f"UPDATE {DRIVE_TABLES[slot][0]} SET auto_day=? WHERE business_id=? AND (auto_day IS NULL OR auto_day <> ?)",
+                          (today, biz, today)).rowcount == 1:
+                slots.append(slot)
         db.commit()
+        if not slots:
+            continue
         admin = db.one("SELECT id FROM users WHERE business_id=? AND role='admin' ORDER BY id LIMIT 1", (biz,))
         if not admin:
             continue
         g.user, g.backup_by = user_row(db, admin["id"]), DRIVE_NIGHTLY_BY
         try:
-            drive_backup_all(db, biz)
-            done += 1
+            saved, errors = drive_backup_all(db, biz, slots)
         except Exception as e:   # one business's failure must not stop the others
             app.logger.exception("The nightly Drive backup of business %s failed", biz)
-            failed += 1
-            drive_failed(db, biz, e if isinstance(e, gdrive.DriveError) else "The backup could not be made.")
-            notify(db, "backup", "The nightly backup to Google Drive failed",
-                   (str(e) if isinstance(e, gdrive.DriveError) else "The backup could not be made.") + " Open Backups to see what to do.", url_for("backup_page"))
-            db.commit()
+            saved, errors = [], {slot: e for slot in slots}
+            for slot in slots:
+                drive_failed(db, biz, e if isinstance(e, gdrive.DriveError) else "The backup could not be made.", slot)
         finally:
             g.pop("backup_by", None)
-            g.user = None
+        done += len(saved)
+        failed += len(errors)
+        for slot, e in errors.items():
+            g.user = user_row(db, admin["id"])
+            notify(db, "backup", f"The nightly backup to Google {drive_name(slot)} failed",
+                   (str(e) if isinstance(e, gdrive.DriveError) else "The backup could not be made.") + " Open Backups to see what to do.", url_for("backup_page"))
+            db.commit()
+        g.user = None
     return jsonify({"backed_up": done, "failed": failed})
 
 

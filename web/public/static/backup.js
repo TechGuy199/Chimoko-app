@@ -19,7 +19,11 @@
     function settings() {
         const tag = document.querySelector("script[data-backup-files]") || me;
         if ((tag.dataset.last || "") > lastDone) lastDone = tag.dataset.last;
-        return { hour: parseInt(tag.dataset.hour, 10), csrf: tag.dataset.csrf || me.dataset.csrf, drive: tag.dataset.drive === undefined ? me.dataset.drive : tag.dataset.drive };
+        return {
+            hour: parseInt(tag.dataset.hour, 10), csrf: tag.dataset.csrf || me.dataset.csrf,
+            drive: tag.dataset.drive === undefined ? me.dataset.drive : tag.dataset.drive,
+            slots: ((tag.dataset.driveSlots === undefined ? me.dataset.driveSlots : tag.dataset.driveSlots) || "A").split(",").filter(Boolean),
+        };
     }
 
     // The chosen folder is remembered in this browser (IndexedDB can keep a folder handle; localStorage cannot)
@@ -72,9 +76,10 @@
         return response;
     }
 
-    // One backup to Google Drive: the server saves each file there, replacing last time's, and notes the backup after the last one
+    // One backup to Google Drive: to each drive connected (Drive A, Drive B) in turn, the server saves each file there, replacing last
+    // time's, and notes the backup after the last one. A drive that fails is reported and the next one still gets the backup.
     async function toDrive(report) {
-        const url = settings().drive;
+        const url = settings().drive, slots = settings().slots;
         const files = await (await fetchOk(me.dataset.backupFiles)).json();
         async function send(fields) {
             const response = await fetch(url, { method: "POST", credentials: "same-origin", body: new URLSearchParams(Object.assign({ csrf: settings().csrf }, fields)) });
@@ -85,13 +90,25 @@
             if (!answer.ok) throw new Error(answer.error || "The backup could not be saved to Google Drive.");
             return answer;
         }
-        for (let i = 0; i < files.length; i++) {
-            report("Saving " + files[i].path + " to Google Drive (" + (i + 1) + " of " + files.length + ")…");
-            await send({ path: files[i].path, first: i === 0 ? "1" : "" });
+        const saved = [], failed = [];
+        let link = "";
+        for (const slot of slots) {
+            const name = slots.length > 1 ? "Drive " + slot : "Google Drive";
+            try {
+                for (let i = 0; i < files.length; i++) {
+                    report("Saving " + files[i].path + " to " + name + " (" + (i + 1) + " of " + files.length + ")…");
+                    await send({ slot: slot, path: files[i].path, first: i === 0 ? "1" : "" });
+                }
+                const done = await send({ slot: slot, done: "1", files: String(files.length) });
+                lastDone = done.at || stampNow();
+                link = link || done.folder;
+                saved.push(slot);
+            } catch (error) {
+                failed.push(error.message || ("The backup could not be saved to " + name + "."));
+            }
         }
-        const done = await send({ done: "1", files: String(files.length) });
-        lastDone = done.at || stampNow();
-        return { drive: true, files: files.length + 1, link: done.folder, at: lastDone };
+        if (!saved.length) throw new Error(failed.join(" "));
+        return { drive: true, files: files.length + 1, link: link, at: lastDone, saved: saved, failed: failed, many: slots.length > 1 };
     }
 
     // One backup: every file into the folder, replacing last time's; then the server notes it, so the reminder knows today is done.
@@ -144,7 +161,10 @@
     }
 
     function said(result) {
-        if (result.drive) return "Saved " + result.files + " files to Google Drive.";
+        if (result.drive) {
+            const where = result.many ? result.saved.map(function (slot) { return "Drive " + slot; }).join(" and ") : "Google Drive";
+            return "Saved " + result.files + " files to " + where + "." + (result.failed.length ? " " + result.failed.join(" ") : "");
+        }
         return result.zip ? "The ZIP file is downloading." : "Saved " + result.files + " files to “" + result.folder + "”.";
     }
 
