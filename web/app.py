@@ -381,6 +381,8 @@ def nav_ok(endpoint, admin_only):
     user = g.get("user")
     if not user:
         return False
+    if endpoint == "auto_poster_open" and not auto_poster_ready():
+        return False
     if user["role"] == "admin":
         return True
     if today_only(user):
@@ -5605,6 +5607,38 @@ def feed_stock():
                             "ready_on": f["actual_ready_on"] or f["ready_on"] or ""})
     return jsonify({"business": {"name": b["name"], "contact": b["contact"] or "", "currency": (b["currency"] or "").strip()},
                     "date": today, "items": items, "growing": growing})
+
+
+# Opening the auto-poster (Mark's Facebook posting app) from here, with no second log-in. Only an admin can open it, and only when
+# AUTO_POSTER_URL and AUTO_POSTER_SSO_SECRET are set on this server. It sends a pass that lasts two minutes and works once: the
+# person's name and the business name, signed with the shared secret. Nothing from the books goes with it.
+AUTO_POSTER_PASS_SECONDS = 120
+
+
+def auto_poster_ready():
+    return bool(os.environ.get("AUTO_POSTER_URL", "").startswith("https://") and len(os.environ.get("AUTO_POSTER_SSO_SECRET", "")) >= 32)
+
+
+def auto_poster_pass(user, secret, at=None):
+    at = int(at if at is not None else time.time())
+    claims = {"iss": "placid", "sub": str(user["id"]), "name": user["username"], "biz": user["business_name"],
+              "iat": at, "exp": at + AUTO_POSTER_PASS_SECONDS, "n": secrets.token_urlsafe(16)}
+    body = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
+    sig = base64.urlsafe_b64encode(hmac.new(secret.encode("utf-8"), body.encode("ascii"), "sha256").digest()).decode("ascii").rstrip("=")
+    return body + "." + sig
+
+
+@app.get("/facebook-posts")
+@need("admin")
+def auto_poster_open():
+    if not auto_poster_ready():
+        flash("Facebook posts aren't set up yet: AUTO_POSTER_URL and AUTO_POSTER_SSO_SECRET need to be added on the server.", "error")
+        return redirect(home_page())
+    target = os.environ["AUTO_POSTER_URL"].rstrip("/") + "/#sso=" + auto_poster_pass(g.user, os.environ["AUTO_POSTER_SSO_SECRET"])
+    resp = redirect(target)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
 
 
 def low_stock_alert(db, name, code, before, after, where):
